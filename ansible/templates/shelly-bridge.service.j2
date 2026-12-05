@@ -1,0 +1,18 @@
+# Verwaltet von ansible/deploy.yml – Änderungen dort machen.
+# Log: journalctl -u shelly-bridge -f
+
+[Unit]
+Description=bublights Shelly-Bridge (E1.31 von QLC+ -> Shelly-Bulbs)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User={{ bublights_user }}
+WorkingDirectory={{ bublights_dir }}
+ExecStart=/usr/bin/python3 tools/shelly_bridge.py
+Restart=always
+RestartSec=3
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

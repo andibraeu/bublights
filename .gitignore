@@ -1,2 +1,4 @@
 *.autosave.qxw
 __pycache__
+# lokale Kopien der Autostart-Projekte (ansible/deploy.yml)
+build/

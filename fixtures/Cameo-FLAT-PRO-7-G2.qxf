@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE FixtureDefinition>
+<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition">
+ <Creator>
+  <Name>Q Light Controller Plus</Name>
+  <Version>5.3.0</Version>
+  <Author>Andreas Bräu</Author>
+ </Creator>
+ <Manufacturer>Cameo</Manufacturer>
+ <Model>FLAT PRO 7 G2</Model>
+ <Type>Color Changer</Type>
+ <!-- Kanaltabellen aus dem Handbuch CLPFLATPRO7G2 (7× 10 W RGBWA) -->
+ <Channel Name="Dimmer" Preset="IntensityMasterDimmer"/>
+ <Channel Name="Dimmer fine" Preset="IntensityMasterDimmerFine"/>
+ <Channel Name="Strobe functions">
+  <Group Byte="0">Shutter</Group>
+  <Capability Min="0" Max="5" Preset="ShutterOpen">Strobe open</Capability>
+  <Capability Min="6" Max="10" Preset="ShutterClose">Strobe closed</Capability>
+  <Capability Min="11" Max="22">Ramp up/down, slow to fast</Capability>
+  <Capability Min="23" Max="33">Ramp up/down random, slow to fast</Capability>
+  <Capability Min="34" Max="45">Ramp up, slow to fast</Capability>
+  <Capability Min="46" Max="56">Ramp up random, slow to fast</Capability>
+  <Capability Min="57" Max="68">Ramp down, slow to fast</Capability>
+  <Capability Min="69" Max="79">Ramp down random, slow to fast</Capability>
+  <Capability Min="80" Max="102" Preset="StrobeRandomSlowToFast">Random strobe, slow to fast</Capability>
+  <Capability Min="103" Max="127">Strobe break effect 5 s to 1 s</Capability>
+  <Capability Min="128" Max="250" Preset="StrobeSlowToFast">Strobe slow to fast (&lt;1 Hz to 20 Hz)</Capability>
+  <Capability Min="251" Max="255" Preset="ShutterOpen">Strobe open</Capability>
+ </Channel>
+ <Channel Name="Red" Preset="IntensityRed"/>
+ <Channel Name="Green" Preset="IntensityGreen"/>
+ <Channel Name="Blue" Preset="IntensityBlue"/>
+ <Channel Name="White" Preset="IntensityWhite"/>
+ <Channel Name="Amber" Preset="IntensityAmber"/>
+ <Channel Name="Red fine" Preset="IntensityRedFine"/>
+ <Channel Name="Green fine" Preset="IntensityGreenFine"/>
+ <Channel Name="Blue fine" Preset="IntensityBlueFine"/>
+ <Channel Name="White fine" Preset="IntensityWhiteFine"/>
+ <Channel Name="Amber fine" Preset="IntensityAmberFine"/>
+ <Channel Name="Color temperature">
+  <Group Byte="0">Colour</Group>
+  <Capability Min="0" Max="5">Off</Capability>
+  <Capability Min="6" Max="8">Bulb white 2700 K</Capability>
+  <Capability Min="9" Max="11">Halogen white 3200 K</Capability>
+  <Capability Min="12" Max="14">Neutral white 4000 K</Capability>
+  <Capability Min="15" Max="17">Studio white 5600 K</Capability>
+  <Capability Min="18" Max="20">Daylight white 6500 K</Capability>
+  <Capability Min="21" Max="255">1800 K to 7500 K</Capability>
+ </Channel>
+ <Channel Name="Tint">
+  <Group Byte="0">Colour</Group>
+  <Capability Min="0" Max="0">Off</Capability>
+  <Capability Min="1" Max="127">Magenta to neutral</Capability>
+  <Capability Min="128" Max="128">Neutral</Capability>
+  <Capability Min="129" Max="255">Neutral to green</Capability>
+ </Channel>
+ <Channel Name="Color presets">
+  <Group Byte="0">Colour</Group>
+  <Capability Min="0" Max="5">Color off</Capability>
+  <Capability Min="6" Max="13" Preset="ColorMacro" Res1="#ff0000">Red</Capability>
+  <Capability Min="14" Max="21" Preset="ColorMacro" Res1="#ffbf00">Amber</Capability>
+  <Capability Min="22" Max="29" Preset="ColorMacro" Res1="#ffd24d">Yellow warm</Capability>
+  <Capability Min="30" Max="37" Preset="ColorMacro" Res1="#ffff00">Yellow</Capability>
+  <Capability Min="38" Max="45" Preset="ColorMacro" Res1="#00ff00">Green</Capability>
+  <Capability Min="46" Max="53" Preset="ColorMacro" Res1="#40e0d0">Turquoise</Capability>
+  <Capability Min="54" Max="61" Preset="ColorMacro" Res1="#00ffff">Cyan</Capability>
+  <Capability Min="62" Max="69" Preset="ColorMacro" Res1="#0000ff">Blue</Capability>
+  <Capability Min="70" Max="77" Preset="ColorMacro" Res1="#b57edc">Lavender</Capability>
+  <Capability Min="78" Max="85" Preset="ColorMacro" Res1="#e0b0ff">Mauve</Capability>
+  <Capability Min="86" Max="93" Preset="ColorMacro" Res1="#ff00ff">Magenta</Capability>
+  <Capability Min="94" Max="101" Preset="ColorMacro" Res1="#ffc0cb">Pink</Capability>
+  <Capability Min="102" Max="109" Preset="ColorMacro" Res1="#ffe4b5">Warm white</Capability>
+  <Capability Min="110" Max="117" Preset="ColorMacro" Res1="#ffffff">White</Capability>
+  <Capability Min="118" Max="125" Preset="ColorMacro" Res1="#e0f0ff">Cold white</Capability>
+  <Capability Min="126" Max="127">Color jumping stop</Capability>
+  <Capability Min="128" Max="164">Color jumping, slow to fast</Capability>
+  <Capability Min="165" Max="201">Color fading, slow to fast</Capability>
+  <Capability Min="202" Max="207">User color 1</Capability>
+  <Capability Min="208" Max="213">User color 2</Capability>
+  <Capability Min="214" Max="219">User color 3</Capability>
+  <Capability Min="220" Max="225">User color 4</Capability>
+  <Capability Min="226" Max="255">No function</Capability>
+ </Channel>
+ <Channel Name="Color preset crossfade">
+  <Group Byte="0">Speed</Group>
+  <Capability Min="0" Max="5">No function</Capability>
+  <Capability Min="6" Max="105">0.1 s to 10 s</Capability>
+  <Capability Min="106" Max="214">11 s to 119 s</Capability>
+  <Capability Min="215" Max="244">2 min to 4 min 50 s</Capability>
+  <Capability Min="245" Max="255">5 min to 15 min</Capability>
+ </Channel>
+ <Channel Name="Device settings">
+  <Group Byte="0">Maintenance</Group>
+  <Capability Min="0" Max="73">No function</Capability>
+  <Capability Min="74" Max="75">Dimmer response LED (hold 1.5 s)</Capability>
+  <Capability Min="76" Max="77">Dimmer response halogen (hold 1.5 s)</Capability>
+  <Capability Min="78" Max="81">No function</Capability>
+  <Capability Min="82" Max="83">DTW (redshift) on (hold 1.5 s)</Capability>
+  <Capability Min="84" Max="85">DTW (redshift) off (hold 1.5 s)</Capability>
+  <Capability Min="86" Max="119">No function</Capability>
+  <Capability Min="120" Max="121">PWM 650 Hz (hold 3 s)</Capability>
+  <Capability Min="122" Max="123">PWM 1530 Hz (hold 3 s)</Capability>
+  <Capability Min="124" Max="125">PWM 2000 Hz (hold 3 s)</Capability>
+  <Capability Min="126" Max="127">PWM 3600 Hz (hold 3 s)</Capability>
+  <Capability Min="128" Max="129">PWM 12 kHz (hold 3 s)</Capability>
+  <Capability Min="130" Max="131">PWM 25 kHz (hold 3 s)</Capability>
+  <Capability Min="132" Max="133">RAW (hold 3 s)</Capability>
+  <Capability Min="134" Max="135">Calibrated (hold 3 s)</Capability>
+  <Capability Min="136" Max="137">User calibrated (hold 3 s)</Capability>
+  <Capability Min="138" Max="139">No function</Capability>
+  <Capability Min="140" Max="141">Display on (hold 3 s)</Capability>
+  <Capability Min="142" Max="143">Display off (hold 3 s)</Capability>
+  <Capability Min="144" Max="163">No function</Capability>
+  <Capability Min="164" Max="165">Dimmer curve linear (hold 3 s)</Capability>
+  <Capability Min="166" Max="167">Dimmer curve exponential (hold 3 s)</Capability>
+  <Capability Min="168" Max="169">Dimmer curve logarithmic (hold 3 s)</Capability>
+  <Capability Min="170" Max="171">Dimmer curve S-curve (hold 3 s)</Capability>
+  <Capability Min="172" Max="255">No function</Capability>
+ </Channel>
+ <Mode Name="13 Channel">
+  <Channel Number="0">Dimmer</Channel>
+  <Channel Number="1">Dimmer fine</Channel>
+  <Channel Number="2">Strobe functions</Channel>
+  <Channel Number="3">Red</Channel>
+  <Channel Number="4">Green</Channel>
+  <Channel Number="5">Blue</Channel>
+  <Channel Number="6">White</Channel>
+  <Channel Number="7">Amber</Channel>
+  <Channel Number="8">Color temperature</Channel>
+  <Channel Number="9">Tint</Channel>
+  <Channel Number="10">Color presets</Channel>
+  <Channel Number="11">Color preset crossfade</Channel>
+  <Channel Number="12">Device settings</Channel>
+ </Mode>
+ <Mode Name="10 Channel">
+  <Channel Number="0">Red</Channel>
+  <Channel Number="1">Red fine</Channel>
+  <Channel Number="2">Green</Channel>
+  <Channel Number="3">Green fine</Channel>
+  <Channel Number="4">Blue</Channel>
+  <Channel Number="5">Blue fine</Channel>
+  <Channel Number="6">White</Channel>
+  <Channel Number="7">White fine</Channel>
+  <Channel Number="8">Amber</Channel>
+  <Channel Number="9">Amber fine</Channel>
+ </Mode>
+ <Mode Name="5 Channel RGBWA">
+  <Channel Number="0">Red</Channel>
+  <Channel Number="1">Green</Channel>
+  <Channel Number="2">Blue</Channel>
+  <Channel Number="3">White</Channel>
+  <Channel Number="4">Amber</Channel>
+ </Mode>
+ <Physical>
+  <Bulb Type="LED" Lumens="0" ColourTemperature="0"/>
+  <Dimensions Weight="1.1" Width="220" Height="220" Depth="70"/>
+  <Lens Name="Other" DegreesMin="15" DegreesMax="15"/>
+  <Focus Type="Fixed" PanMax="0" TiltMax="0"/>
+  <Technical PowerConsumption="70" DmxConnector="3-pin and 5-pin"/>
+ </Physical>
+</FixtureDefinition>

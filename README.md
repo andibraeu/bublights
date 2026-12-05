@@ -6,8 +6,103 @@ interaktive Aktionen per Taster (Grobhandtaster aus `serendipity-switch`, ESP32 
 | Pfad | Inhalt |
 |---|---|
 | `fixtures/UKING-ZQ01334-Retro-Wash.qxf` | Fixture-Definition (15- und 33-Kanal-Modus) |
+| `fixtures/Euchips-PX24500.qxf` | Fixture für den DMX-Decoder PX24500 (RGB- und 3-Kanal-Dimmer-Modus, je 3 Kanäle) |
+| `fixtures/Cameo-FLAT-PRO-7-G2.qxf` | Cameo FLAT PRO 7 G2 (13-, 10- und 5-Kanal-Modus) – die QLC+-Bibliothek kennt nur die G1 |
+| `fixtures/Shelly-Bulb-virtual.qxf` | Virtuelle Fixture für Shelly-Bulbs (Dimmer + RGBW), gelesen von der Shelly-Bridge |
 | `tools/retro_wash.py` | Generator für Funktionen und Virtual Console in beliebigen Workspaces |
-| `uking-retro.qxw` | Workspace mit 2 Geräten (DMX 1 und 34, 33-Kanal-Modus) |
+| `tools/show.py` | Erzeugt den Show-Workspace aus dem Patch-Plan |
+| `show/patch.yaml` | Patch-Plan der Veranstaltung: Geräte, Adressen, Zonen, Farben, Stimmungen, Szenen |
+| `show/show.qxw` | Erzeugter Show-Workspace (nicht von Hand bearbeiten, siehe unten) |
+| `ansible/` | Playbook: Shelly-Bridge (als systemd-Dienst) und Show-Datei auf den Pi bringen |
+| `docs/hallenplan.png` | Hallenplan; die Koordinaten im Patch-Plan beziehen sich darauf |
+| `uking-retro.qxw` | Workspace mit 2 Geräten (DMX 1 und 34, 33-Kanal-Modus) zum Ausprobieren |
+
+## Show-Workspace (Veranstaltung)
+
+```sh
+tools/show.py        # show/patch.yaml -> show/show.qxw
+```
+
+Fixtures einmalig verlinken: `for f in fixtures/*.qxf; do ln -sf $PWD/$f ~/.qlcplus/fixtures/; done`.
+Die Uking-PARs (ZQ01061, ZQ01026) nutzen „UKing ZQ-B117 Par Can 4in1 RGBW“ (8 Kanäle) aus der Bibliothek.
+Die Cameos am Gerät auf **13CH** stellen – nur dieser Modus hat Dimmer und RGBWA.
+Die DMX-USB-Adapter stehen mit Seriennummer im Patch-Plan (`dmx_usb`); der Generator trägt sie
+in die Universen ein – unabhängig davon, an welchem USB-Port sie stecken.
+Test-Strahler Eurolite LED PARty Spot: „Eurolite LED PARty RGBW“, 6 Kanäle, aus der Bibliothek.
+
+**Seite „Licht“**
+- **Gesamt**: Szenen (Einlass, Programm, …) setzen jede Zone auf eine Stimmung (Scripts:
+  stoppen die anderen Stimmungen der Zone, starten die gewünschte). Dazu „Alles stoppen“ und die
+  übergreifenden Taster-Aktionen.
+- **Je Zone**: Stimmungen im Solo-Frame (immer genau eine), *Tempo* für die wandernden Paletten,
+  *Helligkeit* als Level-Slider direkt auf die Dimmer-Kanäle der Zone. Die Helligkeit wirkt damit
+  immer, egal ob die Stimmung per Zonen-Button, Gesamt-Szene oder Taster läuft. Szenen und
+  Paletten setzen nur Farbkanäle.
+- Paletten blenden beim Stoppen im Tempo der Zone aus (Wechsel Warm → Kühl = weiche Überblendung).
+
+**Seite „Bühnen-Effekte“**: die Retro-Wash-Steuerung aus `tools/retro_wash.py`, ohne „Basis“
+(den Dimmer stellt der Helligkeitsregler der Bühne) und ohne eigenes Stop All.
+
+**Taster**: zusätzlich zu `/retro/aktion/1…9` gibt es `/retro/aktion/11` (Herzschlag überall) und
+`/retro/aktion/12` (Welle durch den Raum, von links nach rechts im Hallenplan). Teilnehmende
+Zonen stehen unter `global_actions` im Patch-Plan; Shellys sind bei schnellen Aktionen außen vor.
+Die Aktionen hellen nur auf (HTP) und bringen ihre eigene Farbe mit.
+
+**Ändern**: alles im Patch-Plan, dann `tools/show.py`. Die Datei wird komplett neu erzeugt;
+übernommen werden nur die Ein-/Ausgabe-Konfiguration und von Hand gebundene Eingänge/Tasten
+(anhand des Widget-Pfads). QLC+ dabei nicht mit derselben Datei offen haben.
+
+Der Strip am Euchips hat keinen Dimmer-Kanal – der Helligkeitsregler der Bühne wirkt dort nicht.
+
+## Shelly-Bulbs
+
+QLC+ kann Shellys nicht direkt ansteuern. Die Bulbs sind virtuelle Fixtures (Dimmer, R, G, B, W) auf
+Universum 3; QLC+ gibt es per E1.31 auf der Schnittstelle `127.0.0.1` aus (trägt der Generator ein,
+von Hand: Ausgang „E1.31 / 127.0.0.1“ – Multicast-Standard oder Unicast, beides wird empfangen).
+`tools/shelly_bridge.py` liest es und setzt die Bulbs per RPC (Gen2 und neuer, ohne Gerätepasswort).
+Die Bridge muss deshalb auf demselben Rechner wie QLC+ laufen. Sendet eine zweite QLC+-Instanz,
+wird sie ignoriert und gemeldet.
+
+1. Bulb ins Licht-WLAN, IP herausfinden (Shelly-App oder DHCP-Liste), am besten fest reservieren.
+2. Prüfen (von einem Rechner im Licht-WLAN): `tools/shelly_bridge.py --probe <IP>` – zeigt Modell
+   und erkannte API und lässt die Bulb Rot, Grün, Blau, Weiß, Kerze und Aus zeigen.
+3. IP im Patch-Plan beim Gerät eintragen (`host: "<IP>"`), dann `tools/show.py`.
+4. QLC+ mit `show/show.qxw` starten, daneben `tools/shelly_bridge.py -v` (zeigt jeden Befehl).
+
+Die Bridge sendet je Bulb nur Änderungen und höchstens alle 0,2 s (`--interval`), mit 0,5 s
+Überblendung auf der Bulb (`--transition`). Nicht erreichbare Bulbs werden weiter versucht und
+bekommen beim Wiederkommen den aktuellen Stand.
+
+Auf dem Pi läuft die Bridge als systemd-Dienst `shelly-bridge`, unabhängig von QLC+ (sie wartet,
+bis Daten kommen). Einrichten und aktualisieren per Ansible – IP und Benutzer des Pi vorher in
+`ansible/inventory.ini` eintragen:
+
+```sh
+ansible-playbook -i ansible/inventory.ini ansible/deploy.yml                  # Bridge + Patch-Plan
+ansible-playbook -i ansible/inventory.ini ansible/deploy.yml --tags all,show  # dazu show.qxw + Fixtures
+```
+
+Das Playbook installiert `python3-yaml`, kopiert Skript und Patch-Plan nach `~/bublights` und
+startet die Bridge nur neu, wenn sich etwas geändert hat. Log auf dem Pi: `journalctl -u shelly-bridge -f`.
+
+Mit `show` wird zusätzlich das **Autostart-Projekt** von QLC+ aktualisiert. Die Web-Oberfläche
+(Configuration → Autostart „current“) legt es als Kopie in `~/.qlcplus/autostart.qxw` ab, samt den
+Ein-/Ausgabe-Einstellungen des Pi. Das Playbook holt diese Datei, erzeugt sie mit `tools/show.py`
+aus dem Patch-Plan neu (Ein-/Ausgaben und von Hand gebundene Eingänge bleiben erhalten; lokale
+Kopie in `build/`) und legt sie mit Backup zurück, dazu die eigenen Fixtures nach
+`~/.qlcplus/fixtures`. Hat sich das Projekt geändert, startet das Playbook QLC+ neu und wartet,
+bis die Web-Oberfläche wieder antwortet (das Licht ist dabei einige Sekunden aus). Das QLC+-Image
+startet QLC+ über den Dienst `labwc-session` (meldet `pi` auf tty1 an) → labwc →
+`~/.config/labwc/autostart`. labwc und QLC+ laufen dabei in der Login-Sitzung auf tty1, nicht im
+Dienst – ein bloßes `systemctl restart labwc-session` reicht deshalb nicht (alte Instanz bleibt,
+neue findet den Bildschirm belegt). Das Playbook stoppt den Dienst, beendet die Sitzung auf tty1
+(notfalls hart) und startet den Dienst wieder.
+Ohne Neustart: `-e qlcplus_restart=false`.
+
+Außerdem behebt das Playbook einen Fehler der Web-Oberfläche von QLC+ 5.3.1: Slider auf einer Seite,
+die beim Laden nicht sichtbar war (hier „Bühnen-Effekte“), bekommen nur 40 px Schiebeweg. Es fügt in
+`/usr/share/qlcplus/web/webaccess-v5.js` beim Seitenwechsel ein Neuvermessen ein (Original als
+Backup daneben, nach einem QLC+-Update beim nächsten Lauf wieder). Danach die Seite im Browser neu laden.
 
 ## Einrichtung
 

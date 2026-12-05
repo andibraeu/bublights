@@ -1,0 +1,209 @@
+# Patch-Plan für die Veranstaltung – Quelle für tools/show.py.
+#
+# Koordinaten (pos: [x, y]) sind Pixel im Hallenplan docs/hallenplan.png (1140×700),
+# x nach rechts, y nach unten. Sie steuern die räumlichen Effekte (Welle) – grob reicht.
+#
+# Adressen sind 1-basiert wie am Gerät. Jede Zone hat pro Universum einen eigenen Block
+# mit Luft für Nachzügler. Offene Punkte sind mit TODO markiert.
+
+plan:
+  image: docs/hallenplan.png
+  size: [1140, 700]
+
+universes:
+  # dmx_usb: Ausgangsname genau wie in QLC+ (Ein-/Ausgänge, Plugin „DMX USB“). Beide Adapter
+  # melden sich als FT232R und unterscheiden sich nur in der Seriennummer; QLC+ findet sie darüber
+  # unabhängig vom USB-Port. Der Generator trägt den Ausgang ein und ersetzt einen abweichenden.
+  nord:
+    number: 1
+    output: Eurolite USB-DMX512 PRO   # eigenes Timing, stabil -> schnelle Effekte, Taster
+    dmx_usb: "FT232R USB UART (S/N: AU0485H2)"   # am 05.12. getauscht (war vertauscht)
+    channels: 256
+  sued:
+    number: 2
+    output: FTDI (Open DMX)           # Timing vom Pi -> im Pi-Test auf Flackern prüfen
+    dmx_usb: "FT232R USB UART (S/N: A79PL6PJ)"
+    channels: 256
+  shelly:
+    number: 3
+    output: E1.31 an 127.0.0.1        # virtuell, wird von tools/shelly_bridge.py gelesen
+    e131_local: true                  # Ausgang wird vom Generator eingetragen
+
+# Taster (Grobhandtaster): OSC-Eingang auf Universum 2, Port 7701, Pfad /retro/aktion/N.
+osc:
+  universe: sued
+  prefix: /retro
+
+# Gerätetypen. Die Kanalbedeutung (Dimmer, Farben) kennt tools/show.py anhand des Schlüssels.
+fixture_types:
+  retro-wash:
+    manufacturer: UKING
+    model: ZQ01334 385W Retro Wash
+    mode: 33 Channel
+    channels: 33
+    def: fixtures/UKING-ZQ01334-Retro-Wash.qxf
+  cameo:
+    manufacturer: Cameo
+    model: FLAT PRO 7 G2
+    mode: 13 Channel                  # einziger Modus mit Dimmer + RGBWA; am Gerät „13CH“ wählen
+    channels: 13
+    def: fixtures/Cameo-FLAT-PRO-7-G2.qxf
+  uking-par:                          # ZQ01061 (Kabel) und ZQ01026 (Akku): gleiche Kanäle wie ZQ-B117
+    manufacturer: UKing
+    model: ZQ-B117 Par Can 4in1 RGBW
+    mode: 8 Channel
+    channels: 8
+    def: QLC+-Bibliothek
+  party-spot:                         # Eurolite LED PARty Spot (Nr. 42110192), am Gerät nur Adresse „d“
+    manufacturer: Eurolite
+    model: LED PARty RGBW
+    mode: 6 Channel
+    channels: 6
+    def: QLC+-Bibliothek
+  strip:
+    manufacturer: Euchips
+    model: PX24500 RGB DMX Decoder
+    mode: RGB
+    channels: 3
+    def: fixtures/Euchips-PX24500.qxf
+  shelly:
+    manufacturer: Shelly
+    model: RGBW Bulb (virtual)
+    mode: Dimmer RGBW
+    channels: 5
+    def: fixtures/Shelly-Bulb-virtual.qxf
+    slow: true                        # WLAN: nimmt an schnellen Taster-Aktionen nicht teil
+
+# Zonen in der Reihenfolge, in der sie auf der Oberfläche erscheinen.
+#   moods:          Stimmungen der Zone (siehe unten), die erste ist „aus“
+#   global_actions: an welchen übergreifenden Taster-Aktionen die Zone teilnimmt
+zones:
+  buehne:
+    name: Bühne
+    moods: [aus, arbeitslicht, talk, warm, kuehl, regenbogen, party]
+    global_actions: [herzschlag, welle]
+    fixtures:
+      - {id: rw1,       type: retro-wash, universe: nord, address: 1,  pos: [75, 168]}   # TODO: welcher RW steht wo?
+      - {id: rw2,       type: retro-wash, universe: nord, address: 34, pos: [140, 103]}
+      - {id: bue-c1,    type: cameo,      universe: nord, address: 67, pos: [52, 170]}
+      - {id: bue-strip, type: strip,      universe: nord, address: 81, pos: [60, 200]}   # unter der Bühne, TODO: Lage
+    # Reserve Nord 84–100
+
+  infostaende:
+    name: Infostände
+    moods: [aus, arbeitslicht, warm, kuehl, regenbogen]
+    global_actions: [herzschlag, welle]
+    fixtures:
+      - {id: inf-c1, type: cameo, universe: nord, address: 101, pos: [145, 60]}
+      - {id: inf-c2, type: cameo, universe: nord, address: 114, pos: [163, 82]}
+      - {id: inf-c3, type: cameo, universe: nord, address: 127, pos: [455, 82]}
+      - {id: inf-c4, type: cameo, universe: nord, address: 140, pos: [338, 262]}
+    # Reserve Nord 161–200: Uking-PARs (8 Kanäle) auf 161, 169, 177, 185
+
+  ausstellung:
+    name: Ausstellung
+    moods: [aus, arbeitslicht, warm, kuehl, regenbogen]
+    global_actions: [herzschlag, welle]
+    fixtures:
+      - {id: aus-c1, type: cameo, universe: nord, address: 201, pos: [573, 245]}  # bei „Wasserkarte“
+      - {id: aus-c2, type: cameo, universe: sued, address: 81,  pos: [288, 468]}  # Ausstellung FOSSHW
+
+  wohnzimmer:
+    name: Wohnzimmer
+    moods: [aus, gemuetlich, warm, kuehl, regenbogen, pastell]
+    global_actions: [herzschlag, welle]
+    fixtures:
+      - {id: wz-c1, type: cameo,  universe: sued,   address: 1,  pos: [45, 248]}
+      - {id: wz-c2, type: cameo,  universe: sued,   address: 14, pos: [45, 388]}
+      - {id: wz-c3, type: cameo,  universe: sued,   address: 27, pos: [52, 438]}
+      - {id: wz-c4, type: cameo,  universe: sued,   address: 40, pos: [172, 445]}
+      - {id: wz-c5, type: cameo,  universe: sued,   address: 53, pos: [185, 437]}  # TODO: wirklich zwei an dieser Stelle?
+      - {id: wz-s1, type: shelly, universe: shelly, address: 1,  pos: [97, 258],  host: 192.168.1.220}
+      - {id: wz-s2, type: shelly, universe: shelly, address: 11, pos: [195, 318], host: TODO}
+      - {id: wz-s3, type: shelly, universe: shelly, address: 21, pos: [113, 407], host: TODO}
+    # Reserve Süd 66–80
+
+  hackspace:
+    name: Hackspace
+    moods: [aus, arbeitslicht, warm, kuehl, regenbogen]
+    global_actions: [herzschlag, welle]
+    fixtures:
+      - {id: hs-p1, type: uking-par, universe: sued, address: 101, pos: [857, 283]}   # ZQ01061
+      - {id: hs-p2, type: uking-par, universe: sued, address: 109, pos: [865, 382]}   # ZQ01061
+      - {id: hs-p3, type: uking-par, universe: sued, address: 117, pos: [870, 477]}   # ZQ01061
+      - {id: hs-test, type: party-spot, universe: sued, address: 125, pos: [860, 330]}  # Test-Strahler, TODO: Platz
+    # Reserve Süd 133–160: weitere Uking-PARs auf 133, 141, 149
+
+  workshop:
+    name: Workshop
+    moods: [aus, arbeitslicht, warm]
+    global_actions: []                # hier wird gearbeitet
+    fixtures:
+      - {id: ws-c1, type: cameo, universe: sued, address: 161, pos: [828, 515]}
+      - {id: ws-c2, type: cameo, universe: sued, address: 174, pos: [1118, 515]}
+      - {id: ws-c3, type: cameo, universe: sued, address: 187, pos: [830, 603]}
+      - {id: ws-c4, type: cameo, universe: sued, address: 200, pos: [1117, 603]}
+
+  # TODO: Schwebende Figuren mit Shellys (Shelly-Universum ab 101), sobald Positionen feststehen.
+
+# Noch nicht verplant (Reserve): 1× ZQ01061, 4× ZQ01026 (Akku), ggf. 2. Streifen.
+
+# Farben als Anteile der LED-Farben (0–255). Geräte ohne Weiß/Amber mischen diese aus RGB.
+colors:
+  arbeitsweiss: {w: 255, a: 50}
+  warmweiss:    {w: 200, a: 180}
+  kerze:        {r: 255, g: 70, a: 200}
+  rot:          {r: 255}
+  orange:       {r: 255, g: 60, a: 160}
+  amber:        {r: 60, a: 255}
+  gelb:         {r: 255, g: 170, a: 60}
+  gruen:        {g: 255}
+  mint:         {g: 255, b: 110, w: 50}
+  tuerkis:      {g: 190, b: 170}
+  eisblau:      {g: 110, b: 255, w: 70}
+  blau:         {b: 255}
+  violett:      {r: 110, b: 255}
+  magenta:      {r: 255, b: 190}
+  rosa:         {r: 255, g: 50, b: 110, w: 50}
+  flieder:      {r: 150, g: 70, b: 255, w: 40}
+  hellblau:     {g: 130, b: 255, w: 90}
+  pfirsich:     {r: 255, g: 100, a: 110, w: 40}
+
+palettes:
+  warm:       [rot, orange, amber, kerze, magenta]
+  kuehl:      [blau, tuerkis, violett, eisblau, mint]
+  regenbogen: [rot, orange, gelb, gruen, tuerkis, blau, violett, magenta]
+  pastell:    [rosa, flieder, mint, hellblau, pfirsich]
+
+# Stimmungen: ohne color/palette = aus; color = statisch; palette = wandernde Farben
+# (Tempo-Regler der Zone). jump: true -> harte Farbsprünge statt Überblenden.
+moods:
+  aus:          {label: Aus}
+  arbeitslicht: {label: Arbeitslicht, color: arbeitsweiss}
+  talk:         {label: Talk, color: warmweiss}
+  gemuetlich:   {label: Gemütlich, color: kerze}
+  warm:         {label: Warm, palette: warm}
+  kuehl:        {label: Kühl, palette: kuehl}
+  regenbogen:   {label: Regenbogen, palette: regenbogen}
+  pastell:      {label: Pastell, palette: pastell}
+  party:        {label: Party, palette: regenbogen, jump: true}
+
+# Tempo-Regler je Zone: Zeit pro Farbschritt (ms) und Voreinstellungen.
+tempo:
+  default: 8000
+  presets: {Sehr langsam: 30000, Langsam: 15000, Mittel: 8000, Lebhaft: 2000}
+
+# Übergreifende Taster-Aktionen (OSC /retro/aktion/N). 1–9 sind die Retro-Wash-Aktionen.
+global_actions:
+  herzschlag: {label: Herzschlag überall, osc: 11}
+  welle:      {label: Welle durch den Raum, osc: 12}
+
+# Gesamt-Szenen: setzen jede Zone auf eine Stimmung (fehlende Zone = unverändert).
+# TODO: Ablauf der Veranstaltung -> Liste anpassen.
+scenes:
+  einlass:  {label: Einlass,  zones: {buehne: warm, infostaende: warm, ausstellung: warm, wohnzimmer: gemuetlich, hackspace: kuehl, workshop: arbeitslicht}}
+  programm: {label: Programm, zones: {buehne: talk, infostaende: warm, ausstellung: warm, wohnzimmer: gemuetlich, hackspace: kuehl}}
+  pause:    {label: Pause,    zones: {buehne: regenbogen, wohnzimmer: pastell}}
+  party:    {label: Party,    zones: {buehne: party, infostaende: regenbogen, ausstellung: regenbogen, wohnzimmer: regenbogen, hackspace: regenbogen}}
+  ende:     {label: Ende,     zones: {buehne: arbeitslicht, infostaende: arbeitslicht, ausstellung: arbeitslicht, wohnzimmer: warm, hackspace: arbeitslicht, workshop: arbeitslicht}}
+  aus:      {label: Alles aus, zones: {buehne: aus, infostaende: aus, ausstellung: aus, wohnzimmer: aus, hackspace: aus, workshop: aus}}

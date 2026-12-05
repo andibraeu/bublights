@@ -1,0 +1,184 @@
+# Deployt die Shelly-Bridge (und auf Wunsch Show-Datei + Fixtures) auf den Licht-Pi.
+#
+#   ansible-playbook -i ansible/inventory.ini ansible/deploy.yml                    # Bridge + Patch-Plan
+#   ansible-playbook -i ansible/inventory.ini ansible/deploy.yml --tags all,show    # dazu show.qxw + Fixtures
+#
+# Die Bridge wird nur neu gestartet, wenn sich Skript, Patch-Plan oder Dienst geändert haben.
+- name: bublights auf den Licht-Pi
+  hosts: lichtpi
+  vars:
+    repo: "{{ playbook_dir }}/.."
+    bublights_user: "{{ ansible_user_id }}"
+    bublights_dir: "{{ ansible_env.HOME }}/bublights"
+    autostart_qxw: "{{ ansible_env.HOME }}/.qlcplus/autostart.qxw"
+    local_qxw: "{{ repo }}/build/autostart-{{ inventory_hostname }}.qxw"
+    # QLC+ nach neuem Autostart-Projekt neu starten (-e qlcplus_restart=false: von Hand).
+    # Das QLC+-Image startet es über den Dienst labwc-session (meldet pi auf tty1 an, startet labwc)
+    # -> ~/.config/labwc/autostart -> qlcplus5. Neu gestartet wird deshalb labwc-session.
+    qlcplus_restart: true
+    qlcplus_web_port: 9999
+
+  tasks:
+    - name: PyYAML installieren
+      ansible.builtin.apt:
+        name: python3-yaml
+        state: present
+        cache_valid_time: 86400
+      become: true
+
+    - name: Verzeichnisse anlegen
+      ansible.builtin.file:
+        path: "{{ bublights_dir }}/{{ item }}"
+        state: directory
+        mode: "0755"
+      loop: [tools, show]
+
+    - name: Bridge kopieren
+      ansible.builtin.copy:
+        src: "{{ repo }}/tools/shelly_bridge.py"
+        dest: "{{ bublights_dir }}/tools/shelly_bridge.py"
+        mode: "0755"
+      notify: Bridge neu starten
+
+    - name: Patch-Plan kopieren
+      ansible.builtin.copy:
+        src: "{{ repo }}/show/patch.yaml"
+        dest: "{{ bublights_dir }}/show/patch.yaml"
+        mode: "0644"
+      notify: Bridge neu starten
+
+    - name: systemd-Dienst einrichten
+      ansible.builtin.template:
+        src: shelly-bridge.service.j2
+        dest: /etc/systemd/system/shelly-bridge.service
+        mode: "0644"
+      become: true
+      notify: Bridge neu starten
+
+    - name: Dienst aktivieren und starten
+      ansible.builtin.systemd_service:
+        name: shelly-bridge
+        enabled: true
+        state: started
+        daemon_reload: true
+      become: true
+
+    # ---- Nur mit --tags all,show: Show-Datei als Autostart-Projekt von QLC+
+    # Die Web-Oberfläche legt das Autostart-Projekt als Kopie in ~/.qlcplus/autostart.qxw ab.
+    # Es enthält die Ein-/Ausgabe-Einstellungen des Pi (DMX-Adapter, OSC) – deshalb wird es nicht
+    # überschrieben, sondern geholt und mit tools/show.py neu erzeugt, das diese Einstellungen und
+    # von Hand gebundene Eingänge übernimmt.
+    - name: Autostart-Projekt auf dem Pi suchen
+      ansible.builtin.stat:
+        path: "{{ autostart_qxw }}"
+      register: autostart_stat
+      tags: [never, show]
+
+    - name: Autostart-Projekt holen
+      ansible.builtin.fetch:
+        src: "{{ autostart_qxw }}"
+        dest: "{{ local_qxw }}"
+        flat: true
+      when: autostart_stat.stat.exists
+      tags: [never, show]
+
+    - name: Vorherige lokale Kopie entfernen (Pi hat noch kein Autostart-Projekt)
+      ansible.builtin.file:
+        path: "{{ local_qxw }}"
+        state: absent
+      delegate_to: localhost
+      when: not autostart_stat.stat.exists
+      tags: [never, show]
+
+    - name: Show aus dem Patch-Plan erzeugen (Ein-/Ausgaben des Pi bleiben erhalten)
+      ansible.builtin.command:
+        argv: [python3, "{{ repo }}/tools/show.py", "{{ repo }}/show/patch.yaml", -o, "{{ local_qxw }}"]
+      delegate_to: localhost
+      changed_when: false
+      tags: [never, show]
+
+    - name: Fixture-Verzeichnis von QLC+ anlegen
+      ansible.builtin.file:
+        path: "{{ ansible_env.HOME }}/.qlcplus/fixtures"
+        state: directory
+        mode: "0755"
+      tags: [never, show]
+
+    - name: Eigene Fixture-Definitionen kopieren
+      ansible.builtin.copy:
+        src: "{{ item }}"
+        dest: "{{ ansible_env.HOME }}/.qlcplus/fixtures/"
+        mode: "0644"
+      with_fileglob: "{{ repo }}/fixtures/*.qxf"
+      tags: [never, show]
+
+    - name: Autostart-Projekt auf den Pi (alte Version als Backup daneben)
+      ansible.builtin.copy:
+        src: "{{ local_qxw }}"
+        dest: "{{ autostart_qxw }}"
+        mode: "0644"
+        backup: true
+      notify: QLC+ neu starten
+      tags: [never, show]
+
+    # Fehler in der Web-Oberfläche von QLC+ 5.3.1: Slider auf einer beim Laden verborgenen VC-Seite
+    # bekommen 40 px Schiebeweg, weil setSelectedPage() beim Seitenwechsel nicht neu vermisst.
+    # Eingefügt wird ein Neuvermessen der sichtbaren Seite; das Muster passt nur auf die
+    # ungepatchte Datei (läuft also nur einmal) und nach einem QLC+-Update wieder.
+    - name: Web-Oberfläche – Slider beim Seitenwechsel neu vermessen
+      ansible.builtin.replace:
+        path: /usr/share/qlcplus/web/webaccess-v5.js
+        regexp: '(    pageEl\.style\.display = idx === index \? "" : "none";\n  \}\);\n)(  updatePagesCompact\(\);\n\})'
+        replace: |-
+          \1  // bublights: Slider der sichtbaren Seite neu vermessen (sonst 40 px auf anfangs verborgenen Seiten)
+            pages.forEach((pageEl) => { if (pageEl.style.display === "") scheduleContainerLayoutRefresh(pageEl); });
+          \2
+        backup: true
+      become: true
+
+  post_tasks:
+    - name: Bridge-Status prüfen
+      ansible.builtin.command: systemctl is-active shelly-bridge
+      register: bridge_state
+      changed_when: false
+      failed_when: bridge_state.stdout != "active"
+
+  handlers:
+    # labwc und QLC+ laufen in der Login-Sitzung, die labwc-session auf tty1 anlegt, nicht im Dienst
+    # selbst: ein Neustart des Dienstes allein ließe das alte QLC+ weiterlaufen und der neue labwc
+    # fände den Bildschirm belegt (Neustart-Schleife). QLC+ reagiert zudem nicht immer auf SIGTERM.
+    - name: QLC+ neu starten (labwc-Sitzung beenden und neu starten)
+      ansible.builtin.shell: |
+        systemctl stop labwc-session
+        for s in $(loginctl list-sessions --no-legend | awk '{print $1}'); do
+          [ "$(loginctl show-session "$s" -p TTY --value)" = tty1 ] || continue
+          loginctl terminate-session "$s"
+          sleep 3
+          loginctl kill-session "$s" --signal=SIGKILL 2>/dev/null || true
+        done
+        for i in $(seq 1 15); do
+          pgrep -x qlcplus5 >/dev/null || pgrep -x labwc >/dev/null || break
+          sleep 1
+        done
+        if pgrep -x qlcplus5 >/dev/null; then echo "altes QLC+ läuft noch" >&2; exit 1; fi
+        systemctl reset-failed labwc-session || true
+        systemctl start labwc-session
+      become: true
+      when: qlcplus_restart | bool
+      listen: QLC+ neu starten
+
+    - name: Warten, bis QLC+ wieder läuft (Web-Oberfläche)
+      ansible.builtin.wait_for:
+        port: "{{ qlcplus_web_port }}"
+        host: 127.0.0.1
+        delay: 5
+        timeout: 120
+      when: qlcplus_restart | bool
+      listen: QLC+ neu starten
+
+    - name: Bridge neu starten
+      ansible.builtin.systemd_service:
+        name: shelly-bridge
+        state: restarted
+        daemon_reload: true
+      become: true
