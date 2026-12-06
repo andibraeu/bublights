@@ -30,23 +30,44 @@ Die DMX-USB-Adapter stehen mit Seriennummer im Patch-Plan (`dmx_usb`); der Gener
 in die Universen ein – unabhängig davon, an welchem USB-Port sie stecken.
 Test-Strahler Eurolite LED PARty Spot: „Eurolite LED PARty RGBW“, 6 Kanäle, aus der Bibliothek.
 
-**Seite „Licht“**
-- **Gesamt**: Szenen (Einlass, Programm, …) setzen jede Zone auf eine Stimmung (Scripts:
-  stoppen die anderen Stimmungen der Zone, starten die gewünschte). Dazu „Alles stoppen“ und die
-  übergreifenden Taster-Aktionen.
+Die Show ist nach Ebenen aufgebaut, nicht nach Geräten: **Farbe** (Stimmungen der Zonen),
+**COBs** (Bewegung der Retro Washes, nur Bühne) und **Aktionen** (einmalig, Taster).
+
+**Seite „Räume“**
+- **Gesamt**: Szenen (Einlass, Programm, …) setzen jede Zone auf eine Stimmung und die Bühne auf
+  eine COB-Option (Scripts: stoppen die anderen Optionen, starten die gewünschte). Dazu „Alles
+  stoppen“ und die beiden Raum-Aktionen.
 - **Je Zone**: Stimmungen im Solo-Frame (immer genau eine), *Tempo* für die wandernden Paletten,
   *Helligkeit* als Level-Slider direkt auf die Dimmer-Kanäle der Zone. Die Helligkeit wirkt damit
   immer, egal ob die Stimmung per Zonen-Button, Gesamt-Szene oder Taster läuft. Szenen und
   Paletten setzen nur Farbkanäle.
+- **Bühne** zusätzlich: **COBs** (Aus, Glimmen, Voll, Lauflichter, Schlange, oben+unten) mit eigenem
+  Tempo. Die Stimmungen färben bei den Retro Washes nur die Ringe – Paletten laufen dabei durch die
+  6 Segmente –, die COBs gehören allein der COB-Auswahl. So lässt sich alles kombinieren
+  (Regenbogen + Schlange, Talk + Voll, …).
+  **Helligkeit COBs** (Submaster im COBs-Rahmen) dimmt nur die COBs, die Bühnen-Helligkeit
+  weiterhin COBs und Ringe zusammen (Master-Dimmer). Ein Submaster wirkt in QLC+ nur auf
+  Funktionen, die Buttons seines Rahmens gestartet haben – deshalb starten die Gesamt-Szenen die
+  COBs nicht direkt, sondern „drücken“ den Button: Hilfs-Dimmer `buehne-cob-tasten` im internen
+  Universum 4 (Loopback-Aus- und -Eingang) → Eingang des COB-Buttons.
 - Paletten blenden beim Stoppen im Tempo der Zone aus (Wechsel Warm → Kühl = weiche Überblendung).
 
-**Seite „Bühnen-Effekte“**: die Retro-Wash-Steuerung aus `tools/retro_wash.py`, ohne „Basis“
-(den Dimmer stellt der Helligkeitsregler der Bühne) und ohne eigenes Stop All.
+**Seite „Aktionen“**: Raum (Herzschlag überall, Welle durch den Raum) und Bühne (die
+Retro-Wash-Aktionen aus `tools/retro_wash.py` inkl. Gewitter mit Taste G). Hier hängen die
+OSC-Eingänge des Tasters.
 
 **Taster**: zusätzlich zu `/retro/aktion/1…9` gibt es `/retro/aktion/11` (Herzschlag überall) und
 `/retro/aktion/12` (Welle durch den Raum, von links nach rechts im Hallenplan). Teilnehmende
 Zonen stehen unter `global_actions` im Patch-Plan; Shellys sind bei schnellen Aktionen außen vor.
 Die Aktionen hellen nur auf (HTP) und bringen ihre eigene Farbe mit.
+Der **Herzschlag überall** dunkelt dafür den Hintergrund ab: eine Mask-Szene auf die Dimmer der
+beteiligten Geräte (auf 60/255) läuft so lange wie die Schläge und dämpft alles, was vorher lief
+(Helligkeitsregler, Stimmungen, COBs) – die Schläge selbst nicht. Ohne das wären die Schläge bei
+voller Helligkeit und hellen Paletten unsichtbar. Ein- und Ausblenden der Mask geht nicht (sie
+blendet in Richtung 0, also dunkler), deshalb springt der Hintergrund am Ende zurück.
+Bei den Retro Washes pulsieren nur die COBs (gedämpft wird auch nur der COB-Hintergrund); Ringe
+und Master-Dimmer bleiben unberührt, die Palette läuft ruhig weiter. Das gilt auch für den
+Herzschlag der Bühne (Aktion 2).
 
 **Ändern**: alles im Patch-Plan, dann `tools/show.py`. Die Datei wird komplett neu erzeugt;
 übernommen werden nur die Ein-/Ausgabe-Konfiguration und von Hand gebundene Eingänge/Tasten
@@ -100,7 +121,7 @@ neue findet den Bildschirm belegt). Das Playbook stoppt den Dienst, beendet die 
 Ohne Neustart: `-e qlcplus_restart=false`.
 
 Außerdem behebt das Playbook einen Fehler der Web-Oberfläche von QLC+ 5.3.1: Slider auf einer Seite,
-die beim Laden nicht sichtbar war (hier „Bühnen-Effekte“), bekommen nur 40 px Schiebeweg. Es fügt in
+die beim Laden nicht sichtbar war, bekommen nur 40 px Schiebeweg. Es fügt in
 `/usr/share/qlcplus/web/webaccess-v5.js` beim Seitenwechsel ein Neuvermessen ein (Original als
 Backup daneben, nach einem QLC+-Update beim nächsten Lauf wieder). Danach die Seite im Browser neu laden.
 

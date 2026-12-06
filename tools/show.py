@@ -6,11 +6,14 @@ Inhalt des erzeugten Workspaces:
   * alle Geräte aus dem Patch-Plan, je Zone eine Fixture-Gruppe
   * je Zone Stimmungen (aus / statische Farbe / wandernde Palette), einen Tempo-Regler
     für die Paletten und einen Helligkeitsregler, der direkt auf die Dimmer-Kanäle wirkt
-    (unabhängig davon, wer die Stimmung gestartet hat)
+    (unabhängig davon, wer die Stimmung gestartet hat). Beim Retro Wash färben die Stimmungen
+    nur die Ringe, Paletten laufen durch die 6 Segmente.
+  * Zonen mit Retro Wash zusätzlich eine COB-Ebene (aus / glimmen / voll / Lauflichter) mit
+    eigenem Tempo
   * Gesamt-Szenen: Scripts, die in jeder Zone die passende Stimmung starten und die
     übrigen Stimmungen der Zone stoppen
   * übergreifende Taster-Aktionen (Herzschlag, Welle durch den Raum) per OSC
-  * Seite „Bühnen-Effekte“ mit der Retro-Wash-Steuerung aus tools/retro_wash.py
+  * Seite „Aktionen“: Taster-Aktionen für den Raum und die Retro-Wash-Aktionen der Bühne
 
 Die Datei wird jedes Mal komplett neu erzeugt. Erhalten bleiben aus einer vorhandenen
 Ziel-Datei nur die Ein-/Ausgabe-Konfiguration (Universen, Plugins) und von Hand gebundene
@@ -51,11 +54,31 @@ PAGE_W, PAGE_H = 1920, 1080
 BTN_W, BTN_H = 120, 75
 ZONE_COLS = 3
 MOOD_COLOURS = {"aus": 0x303030}
+COB_COLOUR = 0x8D6E00
+
+# COB-Ebene (nur Zonen mit Retro Wash): Schlüssel im Patch-Plan, Beschriftung, Lauflicht-Variante
+# aus tools/retro_wash.py (None = eigene Szene)
+COB_OPTIONS = {
+    "aus":          ("Aus", None),
+    "glimmen":      ("Glimmen", None),
+    "voll":         ("Voll", None),
+    "synchron":     ("Lauf synchron", "synchron"),
+    "gegenlaeufig": ("Lauf gegenläufig", "gegenläufig"),
+    "fortlaufend":  ("Lauf fortlaufend", "fortlaufend"),
+    "schlange":     ("Schlange", "Schlange"),
+    "oben-unten":   ("oben+unten", "oben+unten"),
+}
 SCENE_COLOUR, ACTION_COLOUR = 0x1B5E20, 0x8B1A1A
 
 
 def clamp(v):
     return max(0, min(255, round(v)))
+
+
+def rgb_mix(c):
+    """Farbe {r,g,b,w,a} für reine RGB-Geräte: Amber aus Rot/Grün, Weiß (warm) aus allen dreien."""
+    r, g, b, w, a = (c.get(k, 0) for k in "rgbwa")
+    return tuple(map(clamp, (r + a + w, g + a * 0.45 + w * 0.85, b + w * 0.6)))
 
 
 class Fixture:
@@ -73,7 +96,10 @@ class Fixture:
         self.slow = ftype.get("slow", False)
 
     def colour(self, c, cob=None):
-        """Kanalwerte für eine Farbe {r,g,b,w,a}. cob: COB-Helligkeit beim Retro Wash (Standard: Weißanteil)."""
+        """Kanalwerte für eine Farbe {r,g,b,w,a}. Beim Retro Wash nur die Ringe; die COBs gehören der
+        COB-Ebene – außer cob ist angegeben (Taster-Aktionen)."""
+        if self.profile.get("retro"):
+            return self.ring([c] * 6, cob)
         r, g, b, w, a = (c.get(k, 0) for k in "rgbwa")
         p = self.profile
         if "rgbwa" in p:
@@ -81,14 +107,16 @@ class Fixture:
         r2, g2 = r + a, g + a * 0.45            # Amber aus Rot und Grün mischen
         if "rgbw" in p:
             return dict(zip(p["rgbw"], map(clamp, (r2, g2, b, w))))
-        if "rgb" in p:                          # Weiß (warm) ebenfalls aus RGB
-            return dict(zip(p["rgb"], map(clamp, (r2 + w, g2 + w * 0.85, b + w * 0.6))))
-        # Retro Wash: Weiß auf die COBs (warmweiß), Farbe in die Ringe
-        vals = {ch: clamp(w if cob is None else cob) for ch in rw.COB}
-        rgb = tuple(map(clamp, (r2, g2, b)))
-        vals.update(zip(rw.RGB, rgb))
-        for px in rw.PIXEL:
-            vals.update(zip(px, rgb))
+        return dict(zip(p["rgb"], rgb_mix(c)))
+
+    def ring(self, colours, cob=None):
+        """Retro Wash: je Ringsegment eine Farbe (6 Stück); gleiche Farben setzen auch den Gesamt-RGB."""
+        vals = {} if cob is None else {ch: cob for ch in rw.COB}
+        mixed = [rgb_mix(c) for c in colours]
+        if all(m == mixed[0] for m in mixed):
+            vals.update(zip(rw.RGB, mixed[0]))
+        for px, m in zip(rw.PIXEL, mixed):
+            vals.update(zip(px, m))
         return vals
 
     def dimmer(self, value):
@@ -143,6 +171,11 @@ class Plan:
                         errors.append(f"Stimmung {m}: unbekannte Palette {mood['palette']}")
                     else:
                         errors += [f"Palette {mood['palette']}: unbekannte Farbe {c}" for c in pal if c not in self.colors]
+            for c in z.get("cobs") or []:
+                if c not in COB_OPTIONS:
+                    errors.append(f"Zone {zkey}: unbekannte COB-Option {c} (möglich: {', '.join(COB_OPTIONS)})")
+            if z.get("cobs") and not any(f.type == "retro-wash" for f in self.zone_fixtures(zkey)):
+                errors.append(f"Zone {zkey}: COB-Ebene ohne Retro Wash")
             for a in z.get("global_actions") or []:
                 if a not in self.data["global_actions"]:
                     errors.append(f"Zone {zkey}: unbekannte Aktion {a}")
@@ -152,6 +185,9 @@ class Plan:
                     errors.append(f"Szene {skey}: unbekannte Zone {zkey}")
                 elif m not in self.zones[zkey]["moods"]:
                     errors.append(f"Szene {skey}: Zone {zkey} hat keine Stimmung {m}")
+            for zkey, c in (s.get("cobs") or {}).items():
+                if c not in (self.zones.get(zkey, {}).get("cobs") or []):
+                    errors.append(f"Szene {skey}: Zone {zkey} hat keine COB-Option {c}")
         if errors:
             sys.exit("Fehler im Patch-Plan:\n  " + "\n  ".join(errors))
 
@@ -189,6 +225,27 @@ def build_iomap(plan, old):
         uni.append(el("Output", {"Plugin": "DMX USB", "Name": name, "UID": "", "Line": 0}, children=[
             el("PluginParameters", {"UniverseChannels": spec.get("channels", 512)})]))
 
+    # OSC-Eingang für den Taster (Name = IP der Netzwerkschnittstelle, auf der QLC+ lauscht). Steht
+    # im Patch-Plan, damit jede erzeugte Datei ihn hat – auch per „Load project“ geladen.
+    osc = plan.data.get("osc") or {}
+    if osc.get("interface"):
+        uni = universe_el(osc["universe"])
+        ins = uni.findall(q("Input"))
+        if not any(i.get("Plugin") == "OSC" and i.get("Name") == osc["interface"] for i in ins):
+            for i in ins:
+                uni.remove(i)
+            uni.insert(0, el("Input", {"Plugin": "OSC", "Name": osc["interface"], "UID": "", "Line": 0}))
+
+    # Internes Universum mit Loopback: Gesamt-Szenen drücken darüber die COB-Buttons (siehe
+    # build_scenes); Ausgang und Eingang derselben Loopback-Leitung
+    for key, spec in plan.data["universes"].items():
+        if not spec.get("loopback"):
+            continue
+        uni = universe_el(key)
+        for tag in ("Input", "Output"):
+            if uni.find(q(tag)) is None:
+                uni.append(el(tag, {"Plugin": "Loopback", "Name": "Loopback 1", "UID": "", "Line": 0}))
+
     # Universen für die Shelly-Bridge: E1.31-Unicast an localhost (gefunden wird der Ausgang über
     # den Namen 127.0.0.1, den gibt es auf jedem Rechner). Ein von Hand gesetzter Ausgang bleibt.
     for key, spec in plan.data["universes"].items():
@@ -206,7 +263,7 @@ def build_iomap(plan, old):
     return iomap
 
 
-def build_fixtures(plan):
+def build_fixtures(plan, helpers):
     out = []
     for f in plan.fixtures:
         t = f.ftype
@@ -214,6 +271,12 @@ def build_fixtures(plan):
             el("Manufacturer", text=t["manufacturer"]), el("Model", text=t["model"]), el("Mode", text=t["mode"]),
             el("ID", text=f.id), el("Name", text=f.key), el("Universe", text=f.universe),
             el("Address", text=f.address), el("Channels", text=t["channels"])]))
+    for zkey, (fid, uni, addr, chans) in helpers.items():
+        n = len(chans)
+        out.append(el("Fixture", children=[
+            el("Manufacturer", text="Generic"), el("Model", text="Generic"), el("Mode", text=f"{n} Channel"),
+            el("ID", text=fid), el("Name", text=f"{zkey}-cob-tasten"), el("Universe", text=uni),
+            el("Address", text=addr), el("Channels", text=n)]))
     for gid, (zkey, z) in enumerate(plan.zones.items()):
         fxs = plan.zone_fixtures(zkey)
         heads = [(f, h) for f in fxs for h in range(f.profile["heads"])]
@@ -253,7 +316,10 @@ def build_zone_functions(F, plan, zkey, mood_fade=1500):
             order = sorted(fxs, key=lambda f: (f.pos[0], f.pos[1]))
             steps = []
             for k in range(len(pal)):
-                vals = {f.id: f.colour(pal[(k + i) % len(pal)]) for i, f in enumerate(order)}
+                n = len(pal)
+                # beim Retro Wash läuft die Palette zusätzlich durch die 6 Ringsegmente
+                vals = {f.id: f.ring([pal[(k + i + px) % n] for px in range(6)]) if f.profile.get("retro")
+                        else f.colour(pal[(k + i) % n]) for i, f in enumerate(order)}
                 steps.append(F.scene(f"{name}: {label} {k + 1}", vals, folder + "/Schritte"))
             if mood.get("jump"):
                 factors, speed = (1, 1, 4), (0, 0, T // 4)
@@ -268,7 +334,69 @@ def build_zone_functions(F, plan, zkey, mood_fade=1500):
     return out
 
 
-def build_scenes(F, plan, zone_funcs):
+def build_retro(F, plan):
+    """Retro-Wash-Funktionen (Lauflichter, Aktionen) ohne eigene Farben. Rückgabe: ids aus retro_wash."""
+    fxs = sorted((f for f in plan.fixtures if f.type == "retro-wash"), key=lambda f: (f.universe, f.address))
+    if not fxs:
+        return {}
+    F.prefix = "Retro Wash"
+    ids = rw.build_functions(F, [f.id for f in fxs], colours=False)
+    ids["fixtures"] = fxs
+    # Herzschlag der Bühne wie der im ganzen Raum: COB-Hintergrund (Lauflicht, Voll) während der
+    # Schläge dämpfen, sonst verwischt ein laufendes Lauflicht den Takt
+    mask = F.scene("Herz Hintergrund dunkel (Mask)", masked(fxs, HEART_BACKGROUND), "Aktionen", blend="Mask")
+    dark = F.chaser("Herz Hintergrund", [(mask, 0, chaser_duration(F, ids["herz"]), 0)], "Aktionen")
+    ids["herz"] = collection(F, "Aktion: Herzschlag (Bühne)", [dark, ids["herz"]], "Aktionen")
+    return ids
+
+
+def chaser_duration(F, fid):
+    """Laufzeit eines Chasers mit Zeiten pro Schritt (Summe aus Einblenden und Halten)"""
+    f = next(f for f in F.items if f.get("ID") == str(fid))
+    return sum(int(st.get("FadeIn")) + int(st.get("Hold")) for st in f.findall(q("Step")))
+
+
+def build_cob_layer(F, plan, zkey, retro, fade=1500):
+    """COB-Ebene einer Zone: {option: (funktions-id, tempo-faktoren oder None)}"""
+    z = plan.zones[zkey]
+    fxs = [f for f in retro.get("fixtures", []) if f.zone == zkey]
+    if not z.get("cobs") or not fxs:
+        return {}
+    F.prefix = "Show"
+    folder = f"Zonen/{z['name']}"
+    lauf = {label: (fid, factors) for label, fid, factors in retro["lauf"]}
+    out = {}
+    for key in z["cobs"]:
+        label, variant = COB_OPTIONS[key]
+        if variant:
+            if variant in lauf:                       # Schlange/fortlaufend gibt es nur ab 2 Geräten
+                out[key] = lauf[variant]
+        elif key == "glimmen":
+            out[key] = (retro["glimmen"], None)
+        else:
+            vals = rw.cobs([f.id for f in fxs], 255) if key == "voll" else {}     # „aus“: leere Szene
+            fid = F.scene(f"{z['name']}: COBs {label}", vals, folder)
+            scene_speed(F.items[-1], fade, fade)
+            out[key] = (fid, None)
+    return out
+
+
+def cob_helpers(plan, cob_funcs):
+    """Hilfs-Dimmer im Loopback-Universum, ein Kanal je COB-Option: {zone: (fixture-id, universum,
+    startadresse, {option: kanal})}"""
+    loop = [k for k, u in plan.data["universes"].items() if u.get("loopback")]
+    zones = [z for z, c in cob_funcs.items() if c]
+    if zones and not loop:
+        sys.exit("COB-Ebene braucht ein Universum mit „loopback: true“ im Patch-Plan")
+    out, fid, addr = {}, len(plan.fixtures), 0
+    for zkey in zones:
+        out[zkey] = (fid, plan.universes[loop[0]], addr, {k: i for i, k in enumerate(cob_funcs[zkey])})
+        fid += 1
+        addr += len(cob_funcs[zkey])
+    return out
+
+
+def build_scenes(F, plan, zone_funcs, cob_funcs, helpers):
     out = {}
     for skey, s in plan.data["scenes"].items():
         lines = []
@@ -276,8 +404,42 @@ def build_scenes(F, plan, zone_funcs):
             funcs = zone_funcs[zkey]
             lines += [f"stopfunction:{fid}" for mk, (fid, *_) in funcs.items() if mk != m]
             lines.append(f"startfunction:{funcs[m][0]}")
+        for zkey, c in (s.get("cobs") or {}).items():
+            funcs = cob_funcs.get(zkey, {})
+            if c in funcs:
+                # Nicht direkt starten, sondern den COB-Button „drücken“ (Hilfskanal -> Loopback ->
+                # Eingang des Buttons): nur dann wirkt der Submaster „Helligkeit COBs“ im Rahmen.
+                # Vorher alles stoppen, damit der Druck nie einen laufenden Button ausschaltet.
+                hid, _, _, chans = helpers[zkey]
+                lines += [f"stopfunction:{fid}" for fid, _ in funcs.values()]
+                lines += ["wait:50", f"setfixture:{hid} ch:{chans[c]} val:255", "wait:150",
+                          f"setfixture:{hid} ch:{chans[c]} val:0"]
         out[skey] = script(F, f"Szene: {s['label']}", "Gesamt", lines)
     return out
+
+
+HEART_BACKGROUND = 60          # Helligkeit des Hintergrunds zwischen den Herzschlägen (von 255)
+
+
+def masked(fxs, value):
+    """Mask-Werte: Dimmer-Kanäle, bei Geräten ohne Dimmer die Farbkanäle. Beim Retro Wash nur die
+    COBs – sein Master-Dimmer wirkt auch auf die Ringe, und die sollen unverändert weiterlaufen."""
+    out = {}
+    for f in fxs:
+        if f.profile.get("retro"):
+            chans = list(rw.COB)
+        else:
+            chans = f.profile["dimmer"] or list(f.profile.get("rgb", ()))
+        out[f.id] = {ch: value for ch in chans}
+    return out
+
+
+def collection(F, name, fids, folder):
+    """Startet die Funktionen gemeinsam, in dieser Reihenfolge"""
+    fid, f = F._new("Collection", name, folder)
+    for n, child in enumerate(fids):
+        f.append(el("Step", {"Number": n}, child))
+    return fid
 
 
 def build_global_actions(F, plan):
@@ -289,13 +451,18 @@ def build_global_actions(F, plan):
     def flash(fxs, colour, level):
         return {f.id: {**f.colour(colour, cob=level if colour.get("r") else None), **f.dimmer(level)} for f in fxs}
 
+    def heart(fxs, level):
+        """Herzschlag: Retro Wash nur COBs (Ringe und Dimmer bleiben), sonst Rot + Dimmer"""
+        return {f.id: rw.cobs([f.id], level)[f.id] if f.profile.get("retro")
+                else {**f.colour({"r": level}), **f.dimmer(level)} for f in fxs}
+
     A, ids = "Taster", {}
     acts = plan.data["global_actions"]
 
     fxs = members("herzschlag")
     if "herzschlag" in acts and fxs:
-        stark = F.scene("Herz überall stark", flash(fxs, {"r": 255}, 255), A)
-        schwach = F.scene("Herz überall schwach", flash(fxs, {"r": 140}, 140), A)
+        stark = F.scene("Herz überall stark", heart(fxs, 255), A)
+        schwach = F.scene("Herz überall schwach", heart(fxs, 140), A)
         pause = F.scene("Herz überall Pause", {}, A)
         steps = []
         bpms = [78, 78, 76, 74, 72, 70, 68, 66, 63, 60, 58]
@@ -304,7 +471,17 @@ def build_global_actions(F, plan):
             steps += [(stark, 40, 60, 220), (pause, 0, gap - 100, 0), (schwach, 40, 40, 1000 if last else 300)]
             if not last:
                 steps.append((pause, 0, cycle - gap - 80, 0))
-        ids["herzschlag"] = F.chaser("Aktion: Herzschlag überall", steps, A)
+        beat = F.chaser("Herzschlag überall: Schläge", steps, A)
+        # Hintergrund abdunkeln: HTP kann nur aufhellen – bei voller Zonen-Helligkeit und hellen
+        # Paletten/Lauflichtern sähe man die Schläge sonst kaum. Eine Mask-Szene dämpft alles, was
+        # vor ihr gestartet wurde (Helligkeitsregler, Stimmungen, COBs), die danach gestarteten
+        # Schläge nicht. Sie läuft so lange wie die Schläge und blendet dann zurück.
+        total = sum(a + h for _, a, h, _ in steps)
+        mask = F.scene("Herzschlag überall: Hintergrund dunkel (Mask)", masked(fxs, HEART_BACKGROUND), A,
+                       blend="Mask")
+        # ohne Ein-/Ausblenden: eine Mask blendet in Richtung 0, also dunkler statt zurück
+        dark = F.chaser("Herzschlag überall: Hintergrund", [(mask, 0, total, 0)], A)
+        ids["herzschlag"] = collection(F, "Aktion: Herzschlag überall", [dark, beat], A)
 
     fxs = members("welle")
     if "welle" in acts and fxs:
@@ -352,30 +529,68 @@ def level_slider(W, caption, fxs, x, y, h):
         W.ws(x, y, 80, h), el("SliderMode", {"ValueDisplayStyle": "Percentage"}, "Level"), lvl])
 
 
-def zone_frame(W, plan, zkey, funcs, x, y, w, h):
-    z = plan.zones[zkey]
-    moods = z["moods"]
-    rows = (len(moods) + 1) // 2
+SOLO_W = 20 + 2 * BTN_W + 8
+DIAL_W = 190
+
+
+def solo_buttons(W, caption, items, x, colours, inputs=None, extra=(), width=None):
+    """items: [(schlüssel, beschriftung, funktions-id)] als Solo-Frame mit zwei Spalten.
+    inputs: {schlüssel: (universum, kanal)} als Eingang des Buttons; extra: weitere Widgets."""
     btns = []
-    for i, m in enumerate(moods):
-        b = W.button(plan.moods[m].get("label", m), funcs[m][0], 10 + (BTN_W + 8) * (i % 2),
-                     40 + (BTN_H + 8) * (i // 2), MOOD_COLOURS.get(m, 0x37474F))
-        btns.append(resize(b, BTN_W, BTN_H))
-    solo_w, solo_h = 20 + 2 * BTN_W + 8, 50 + rows * (BTN_H + 8)
+    for i, (key, label, fid) in enumerate(items):
+        b = resize(W.button(label, fid, 10 + (BTN_W + 8) * (i % 2), 40 + (BTN_H + 8) * (i // 2),
+                            colours.get(key, colours.get(None))), BTN_W, BTN_H)
+        if inputs and key in inputs:
+            b.append(el("Input", {"ID": 0, "Universe": inputs[key][0], "Channel": inputs[key][1]}))
+        btns.append(b)
+    rows = (len(items) + 1) // 2
+    return W.frame(caption, x, 40, width or SOLO_W, 50 + rows * (BTN_H + 8), btns + list(extra), solo=True)
+
+
+def zone_width(plan, zkey, cob_funcs):
+    """Breite des Zonen-Rahmens in Spalten (1, mit COB-Ebene 2)"""
+    return 2 if cob_funcs.get(zkey) else 1
+
+
+def zone_frame(W, plan, zkey, funcs, cobs, helper, x, y, w, h):
+    z = plan.zones[zkey]
     inner_h = h - 50
-    children = [W.frame("Stimmung", 10, 40, solo_w, solo_h, btns, solo=True)]
+    items = [(m, plan.moods[m].get("label", m), funcs[m][0]) for m in z["moods"]]
+    children = [solo_buttons(W, "Stimmung", items, 10, {**MOOD_COLOURS, None: 0x37474F})]
+    x2 = 10 + SOLO_W + 10
+    if cobs:
+        items = [(k, COB_OPTIONS[k][0], fid) for k, (fid, _) in cobs.items()]
+        _, uni, addr, chans = helper
+        rows = (len(items) + 1) // 2
+        # Submaster: dimmt die COB-Funktionen der Buttons in diesem Rahmen (auch wenn eine
+        # Gesamt-Szene sie über den Loopback-Eingang „gedrückt“ hat)
+        sub = el("Slider", {"Caption": "Helligkeit COBs", "ID": W._id(), "WidgetStyle": "Slider",
+                            "InvertedAppearance": "false"}, children=[
+            W.ws(SOLO_W, 40, 80, rows * (BTN_H + 8) - 8),
+            el("SliderMode", {"ValueDisplayStyle": "Percentage"}, "Submaster"),
+            el("Level", {"LowLimit": 0, "HighLimit": 255, "Value": 255})])
+        inputs = {k: (uni, addr + ch) for k, ch in chans.items()}
+        children.append(solo_buttons(W, "COBs", items, x2, {"aus": 0x303030, None: COB_COLOUR}, inputs, [sub],
+                                     SOLO_W + 90))
+        x2 += SOLO_W + 90 + 10
     pal = [(fid, fac) for fid, is_pal, fac in funcs.values() if is_pal]
     if pal:
         t = plan.data["tempo"]
-        dial = W.speeddial("Tempo", [fid for fid, _ in pal], solo_w + 20, 40, t["default"],
+        dial = W.speeddial("Tempo Farben" if cobs else "Tempo", [fid for fid, _ in pal], x2, 40, t["default"],
                            [fac for _, fac in pal], 60000, list(t["presets"].items()))
-        children.append(resize(dial, 190, inner_h))
+        children.append(resize(dial, DIAL_W, inner_h))
+        x2 += DIAL_W + 10
+    runs = [(fid, fac) for fid, fac in cobs.values() if fac]
+    if runs:
+        dial = W.speeddial("Tempo COBs", [fid for fid, _ in runs], x2, 40, 1200, [fac for _, fac in runs], 10000,
+                           [("Standard", 1200), ("Langsam", 2500), ("Schnell", 600)])
+        children.append(resize(dial, DIAL_W, inner_h))
     children.append(level_slider(W, "Helligkeit", plan.zone_fixtures(zkey), w - 90, 40, inner_h))
     return W.frame(z["name"], x, y, w, h, children)
 
 
-def build_light_page(W, plan, zone_funcs, scene_ids, action_ids, y0=0):
-    """Widgets der Unterseite „Licht“ und deren Höhe."""
+def build_rooms_page(W, plan, zone_funcs, cob_funcs, helpers, scene_ids, action_ids, y0=0):
+    """Widgets der Seite „Räume“ und deren Höhe."""
     osc = plan.data["global_actions"]
     top = [resize(W.button(plan.data["scenes"][k]["label"], fid, 10 + 128 * i, 40, SCENE_COLOUR), BTN_W, BTN_H)
            for i, (k, fid) in enumerate(scene_ids.items())]
@@ -383,36 +598,51 @@ def build_light_page(W, plan, zone_funcs, scene_ids, action_ids, y0=0):
     top.append(resize(W.button("Alles stoppen", INVALID_ID, x, 40, 0x8B0000, action="StopAll"), BTN_W, BTN_H))
     x += 128 + 30
     for i, (k, fid) in enumerate(action_ids.items()):
-        top.append(resize(W.button(osc[k]["label"], fid, x + 128 * i, 40, ACTION_COLOUR,
-                                   osc=f"/aktion/{osc[k]['osc']}"), BTN_W, BTN_H))
+        # ohne OSC: das bekommt der gleiche Button auf der Seite „Aktionen“ (zwei Buttons mit
+        # derselben Funktion am selben Eingang würden sie gleich wieder stoppen)
+        top.append(resize(W.button(osc[k]["label"], fid, x + 128 * i, 40, ACTION_COLOUR), BTN_W, BTN_H))
     children = [W.frame("Gesamt", 10, y0 + 10, PAGE_W - 40, 130, top)]
     zw = (PAGE_W - 40 - 10 * (ZONE_COLS - 1)) // ZONE_COLS
-    max_moods = max(len(z["moods"]) for z in plan.zones.values())
-    zh = 100 + ((max_moods + 1) // 2) * (BTN_H + 8)
-    for i, zkey in enumerate(plan.zones):
-        col, row = i % ZONE_COLS, i // ZONE_COLS
-        children.append(zone_frame(W, plan, zkey, zone_funcs[zkey], 10 + col * (zw + 10), y0 + 150 + row * (zh + 10),
-                                   zw, zh))
-    rows = (len(plan.zones) + ZONE_COLS - 1) // ZONE_COLS
-    return children, y0 + 150 + rows * (zh + 10)
+    max_rows = max(max(len(z["moods"]), len(cob_funcs.get(k, {}))) for k, z in plan.zones.items())
+    zh = 100 + ((max_rows + 1) // 2) * (BTN_H + 8)
+    col = row = 0
+    for zkey in plan.zones:
+        span = zone_width(plan, zkey, cob_funcs)
+        if col + span > ZONE_COLS:
+            col, row = 0, row + 1
+        children.append(zone_frame(W, plan, zkey, zone_funcs[zkey], cob_funcs.get(zkey, {}), helpers.get(zkey),
+                                   10 + col * (zw + 10), y0 + 150 + row * (zh + 10), span * zw + (span - 1) * 10, zh))
+        col += span
+    return children, y0 + 150 + (row + 1) * (zh + 10)
 
 
-def build_retro_page(W, F, plan, y0=0):
-    """Widgets der Unterseite „Bühnen-Effekte“ und deren Höhe."""
-    fxs = sorted((f for f in plan.fixtures if f.type == "retro-wash"), key=lambda f: (f.universe, f.address))
-    if not fxs:
-        return [], 0
-    F.prefix = "Retro Wash"
-    ids = rw.build_functions(F, [f.id for f in fxs])
-    inner, w, h = rw.build_console(W, ids)
-    # „Basis“ und „Stop All“ entfallen: den Dimmer stellt der Helligkeitsregler der Zone,
-    # Stop All gibt es auf der Seite „Licht“.
-    for b in inner[:2]:
-        inner.remove(b)
-    for b in inner[:3]:
-        ws = b.find(q("WindowState"))
-        ws.set("X", str(int(ws.get("X")) - 300))
-    return [W.frame("Retro Wash", 0, y0, w, h, inner)], y0 + h
+def build_actions_page(W, plan, retro, action_ids):
+    """Seite „Aktionen“: alles Einmalige, mit den OSC-Pfaden für den Taster."""
+    osc = plan.data["global_actions"]
+    room = [W.button(osc[k]["label"], fid, 10 + 140 * i, 40, ACTION_COLOUR, osc=f"/aktion/{osc[k]['osc']}")
+            for i, (k, fid) in enumerate(action_ids.items())]
+    frames = [W.frame("Raum", 10, 10, max(300, 20 + 140 * len(room)), 140, room)]
+    if retro:
+        # Bühne: Retro-Wash-Aktionen mit festen OSC-Nummern (1–9; Schlange nur ab 2 Geräten)
+        acts = [("Alle COBs 5 s", "alle", 0x007583, 1), ("Herzschlag", "herz", 0x8B1A1A, 2),
+                ("Welle", "welle", 0x5A5A5A, 3), ("Schlange", "schlange", 0x2E7D32, 5),
+                ("oben+unten", "obenunten", 0x1565C0, 6), ("Glühbirne", "gluehbirne", 0x8D6E00, 7),
+                ("Funkeln", "funkeln", 0x455A64, 8), ("Countdown", "countdown", 0xBF360C, 9)]
+        acts = [a for a in acts if a[1] in retro]
+        per_row = 6
+        btns = [W.button(cap, retro[key], 10 + 140 * (i % per_row), 40 + 100 * (i // per_row), colour,
+                         osc=f"/aktion/{num}") for i, (cap, key, colour, num) in enumerate(acts)]
+        y = 40 + 100 * ((len(acts) + per_row - 1) // per_row)
+        # Gewitter: drei Buttons an derselben Adresse und Taste G – COBs und Himmel bleiben dunkel,
+        # solange gehalten wird (per Taster über die Impulsdauer)
+        btns += [W.button("Gewitter (Taste G halten)", retro["blitz"], 10, y, 0x1A237E, osc="/aktion/4", key="G"),
+                 W.button("COBs aus (Flash zum Gewitter)", retro["cobs_aus"], 150, y, 0x303030,
+                          action="Flash", flash=True, osc="/aktion/4", key="G"),
+                 W.button("Himmel dunkel (Flash zum Gewitter)", retro["dunkel"], 290, y, 0x101830,
+                          action="Flash", osc="/aktion/4", key="G")]
+        frames.append(W.frame("Bühne (Retro Wash)", 10, 160, 20 + 140 * per_row, y + 100, btns))
+        return frames, 160 + y + 100
+    return frames, 160
 
 
 # ---------------------------------------------------------------- Übernahme aus alter Datei
@@ -466,23 +696,25 @@ def main():
     for zkey in plan.zones:
         F.prefix = "Show"
         zone_funcs[zkey] = build_zone_functions(F, plan, zkey)
+    retro = build_retro(F, plan)
+    cob_funcs = {zkey: build_cob_layer(F, plan, zkey, retro) for zkey in plan.zones}
+    helpers = cob_helpers(plan, cob_funcs)
     F.prefix = "Show"
-    scene_ids = build_scenes(F, plan, zone_funcs)
+    scene_ids = build_scenes(F, plan, zone_funcs, cob_funcs, helpers)
     action_ids = build_global_actions(F, plan)
 
     W = Widgets(2, plan.universes[plan.data["osc"]["universe"]], plan.data["osc"]["prefix"])
     # Zwei VC-Seiten. Die Web-Oberfläche von QLC+ 5.3 vermisst Slider auf einer beim Laden
     # verborgenen Seite nicht neu (40 px Schiebeweg) – das behebt ansible/deploy.yml auf dem Pi.
-    light, light_h = build_light_page(W, plan, zone_funcs, scene_ids, action_ids)
-    retro, retro_h = build_retro_page(W, F, plan)
-    pages = [page_frame("Licht", 0, light, max(PAGE_H, light_h + 10))]
-    if retro:
-        pages.append(page_frame("Bühnen-Effekte", 1, retro, max(PAGE_H, retro_h + 10)))
+    rooms, rooms_h = build_rooms_page(W, plan, zone_funcs, cob_funcs, helpers, scene_ids, action_ids)
+    acts, acts_h = build_actions_page(W, plan, retro, action_ids)
+    pages = [page_frame("Räume", 0, rooms, max(PAGE_H, rooms_h + 10)),
+             page_frame("Aktionen", 1, acts, max(PAGE_H, acts_h + 10))]
 
     root = el("Workspace", {"CurrentWindow": "VC"}, children=[
         el("Creator", children=[el("Name", text="Q Light Controller Plus"), el("Version", text="5.3.0"),
                                 el("Author", text="tools/show.py")]),
-        el("Engine", children=[build_iomap(plan, old_iomap), *build_fixtures(plan), *F.items]),
+        el("Engine", children=[build_iomap(plan, old_iomap), *build_fixtures(plan, helpers), *F.items]),
         el("VirtualConsole", children=pages)])
     kept = carry_over_inputs(old_vc, root.find(q("VirtualConsole")))
 

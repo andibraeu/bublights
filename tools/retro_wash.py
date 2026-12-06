@@ -240,7 +240,9 @@ def step_ms(steps, ms, budget=ACTION_MS):
     return min(ms, budget // len(steps))
 
 
-def build_functions(F, fxs):
+def build_functions(F, fxs, colours=True):
+    """colours=False: ohne Farbwechsel, Ringlauf und farbiges Lauflicht (die Ringe färbt dann
+    jemand anderes, z. B. die Zonen-Paletten in tools/show.py)."""
     n = len(fxs)
     ids = {}
 
@@ -279,44 +281,49 @@ def build_functions(F, fxs):
     ids["lauf"].append(("oben+unten", F.chaser("COB Lauflicht oben+unten", steps, "Lauflicht", "PingPong", (0, 600, 1200)),
                         (1, 5, 6)))
     # Farbig: wie fortlaufend, Ring um die leuchtende COB in der Farbe des Geräts
-    steps = []
-    for j in range(6 * n):
-        fx, c = fxs[j // 6], j % 6
-        colour = DEVICE_COLOURS[j // 6 % len(DEVICE_COLOURS)]
-        steps.append(F.scene(f"Lauflicht farbig {j + 1}", merge(cobs([fx], 255, [c]), rings([fx], *colour, [c])),
-                             "Lauflicht"))
-    ids["lauf"].append(("farbig", F.chaser("COB Lauflicht farbig", steps, "Lauflicht", "PingPong", run), run_factors))
+    if colours:
+        steps = []
+        for j in range(6 * n):
+            fx, c = fxs[j // 6], j % 6
+            colour = DEVICE_COLOURS[j // 6 % len(DEVICE_COLOURS)]
+            steps.append(F.scene(f"Lauflicht farbig {j + 1}", merge(cobs([fx], 255, [c]), rings([fx], *colour, [c])),
+                                 "Lauflicht"))
+        ids["lauf"].append(("farbig", F.chaser("COB Lauflicht farbig", steps, "Lauflicht", "PingPong", run),
+                            run_factors))
 
     ids["glimmen"] = F.scene("Glimmen (Grundlicht)", cobs(fxs, 30), "Lauflicht")
 
-    # Hintergrundfarben
-    fade = (8000, 8000, 16000)
-    ids["farben"] = []
-    steps = [F.scene(f"Farbe {name}", rings(fxs, r, g, b), "Farben") for name, r, g, b in COLOURS]
-    ids["farben"].append(("synchron", F.chaser("RGB Farbwechsel synchron", steps, "Farben", "Loop", fade)))
-    if n > 1:
-        shift = len(COLOURS) // n or 1
-        steps = []
-        for k in range(len(COLOURS)):
-            vals = {}
-            for i, fx in enumerate(fxs):
-                _, r, g, b = COLOURS[(k + i * shift) % len(COLOURS)]
-                vals.update(rings([fx], r, g, b))
-            steps.append(F.scene(f"Farben versetzt {k + 1}", vals, "Farben"))
-        ids["farben"].append(("versetzt", F.chaser("RGB Farbwechsel versetzt", steps, "Farben", "Loop", fade)))
+    if colours:
+        # Hintergrundfarben
+        fade = (8000, 8000, 16000)
+        ids["farben"] = []
+        steps = [F.scene(f"Farbe {name}", rings(fxs, r, g, b), "Farben") for name, r, g, b in COLOURS]
+        ids["farben"].append(("synchron", F.chaser("RGB Farbwechsel synchron", steps, "Farben", "Loop", fade)))
+        if n > 1:
+            shift = len(COLOURS) // n or 1
+            steps = []
+            for k in range(len(COLOURS)):
+                vals = {}
+                for i, fx in enumerate(fxs):
+                    _, r, g, b = COLOURS[(k + i * shift) % len(COLOURS)]
+                    vals.update(rings([fx], r, g, b))
+                steps.append(F.scene(f"Farben versetzt {k + 1}", vals, "Farben"))
+            ids["farben"].append(("versetzt", F.chaser("RGB Farbwechsel versetzt", steps, "Farben", "Loop", fade)))
 
-    # Ringlauf: eisblauer Punkt im Ring, läuft von unten nach oben (gegen das synchrone Lauflicht),
-    # gleiches Tempo wie das Lauflicht; mischt sich per HTP mit der Hintergrundfarbe
-    steps = [F.scene(f"Ringlauf {k + 1}", rings(fxs, 0, 160, 255, [5 - k]), "Farben") for k in range(6)]
-    ids["ringlauf"] = F.chaser("RGB Ringlauf gegen Lauflicht", steps, "Farben", "PingPong", run)
+        # Ringlauf: eisblauer Punkt im Ring, läuft von unten nach oben (gegen das synchrone Lauflicht),
+        # gleiches Tempo wie das Lauflicht; mischt sich per HTP mit der Hintergrundfarbe
+        steps = [F.scene(f"Ringlauf {k + 1}", rings(fxs, 0, 160, 255, [5 - k]), "Farben") for k in range(6)]
+        ids["ringlauf"] = F.chaser("RGB Ringlauf gegen Lauflicht", steps, "Farben", "PingPong", run)
 
     # Aktionen (laufen einmal und legen sich per HTP über das Programm)
     A = "Aktionen"
     alle = F.scene("Alle COBs voll", cobs(fxs, 255), A)
     ids["alle"] = F.chaser("Aktion: Alle COBs 5 s", [alle], A, speed=(400, 1500, 5400))
 
-    stark = F.scene("Herz stark", merge(cobs(fxs, 255), rings(fxs, 255, 0, 0)), A)
-    schwach = F.scene("Herz schwach", merge(cobs(fxs, 140), rings(fxs, 140, 0, 0)), A)
+    # ohne eigene Farben (colours=False) pulsieren nur die COBs, die Ringe gehören dann anderen
+    heart_rings = (lambda v: rings(fxs, v, 0, 0)) if colours else (lambda v: {})
+    stark = F.scene("Herz stark", merge(cobs(fxs, 255), heart_rings(255)), A)
+    schwach = F.scene("Herz schwach", merge(cobs(fxs, 140), heart_rings(140)), A)
     pause = F.scene("Herz Pause", {fx: {STROBE: 0} for fx in fxs}, A)
     steps = []
     bpms = [78, 78, 76, 74, 72, 70, 68, 66, 63, 60, 58]   # Puls beruhigt sich
