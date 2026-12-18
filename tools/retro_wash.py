@@ -240,9 +240,11 @@ def step_ms(steps, ms, budget=ACTION_MS):
     return min(ms, budget // len(steps))
 
 
-def build_functions(F, fxs, colours=True):
+def build_functions(F, fxs, colours=True, countdown=None):
     """colours=False: ohne Farbwechsel, Ringlauf und farbiges Lauflicht (die Ringe färbt dann
-    jemand anderes, z. B. die Zonen-Paletten in tools/show.py)."""
+    jemand anderes, z. B. die Zonen-Paletten in tools/show.py).
+    countdown: Anzeige, die beim Countdown mitzählt – {"from": Startziffer, "digit": k -> Szenenwerte,
+    "frame": Szenenwerte für den Rahmen}."""
     n = len(fxs)
     ids = {}
 
@@ -381,13 +383,25 @@ def build_functions(F, fxs, colours=True):
             seq.append(j)
     ids["funkeln"] = F.chaser("Aktion: Funkeln", [spark[j] for j in seq], A, speed=(0, 400, 140))
 
-    # Countdown: alle COBs an, gehen der Kette nach von hinten aus, zum Schluss Blitz mit Ringen
-    countdown = [F.scene(f"Countdown {k}", merge(*({fxs[j // 6]: {COB[j % 6]: 255}} for j in range(k))), A)
-                 for k in range(total, 0, -1)]
-    t = step_ms(countdown, 1000, 7000)
-    steps = [(sid, 0, t, 300) for sid in countdown]
-    steps.append((F.scene("Countdown Pause", {fx: {STROBE: 0} for fx in fxs}, A), 0, t, 0))
-    steps.append((F.scene("Countdown Blitz", merge(cobs(fxs, 255), rings(fxs, 255, 255, 255)), A), 0, 300, 1500))
+    # Countdown: alle COBs an, gehen der Kette nach von hinten aus, zum Schluss Blitz mit Ringen.
+    # Mit countdown (siehe build_functions) zählt eine Anzeige mit: n Schritte zu je 1 s, die COBs
+    # gehen gleichmäßig verteilt aus, die Ziffer steht in derselben Szene wie die COBs.
+    cd = countdown or {}
+    n_cd = cd.get("from", total)
+    digit = cd.get("digit", lambda k: {})
+    lit = [round(total * k / n_cd) for k in range(n_cd, 0, -1)]
+    scenes = [F.scene(f"Countdown {k}", merge(*({fxs[j // 6]: {COB[j % 6]: 255}} for j in range(c)), digit(k)), A)
+              for k, c in zip(range(n_cd, 0, -1), lit)]
+    t = 1000 if countdown else step_ms(scenes, 1000, 7000)
+    steps = [(sid, 0, t, 300) for sid in scenes]
+    steps.append((F.scene("Countdown Pause", merge({fx: {STROBE: 0} for fx in fxs}, digit(0)), A), 0, t, 0))
+    steps.append((F.scene("Countdown Blitz", merge(cobs(fxs, 255), rings(fxs, 255, 255, 255), digit(0),
+                                                   cd.get("frame", {})), A), 0, 300, 1500))
+    if cd.get("frame"):
+        # Rahmen blinkt nach dem Blitz langsam weiter (Relais + Röhren: nicht schneller als ~1 Hz)
+        on = F.scene("Countdown Rahmen an", merge(digit(0), cd["frame"]), A)
+        off = F.scene("Countdown Rahmen aus", digit(0), A)
+        steps += [(off, 0, 500, 0), (on, 0, 500, 0)] * 2
     ids["countdown"] = F.chaser("Aktion: Countdown", steps, A)
 
 

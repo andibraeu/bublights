@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE FixtureDefinition>
+<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition">
+ <Creator>
+  <Name>Q Light Controller Plus</Name>
+  <Version>4.12.1</Version>
+  <Author>Andreas Bräu</Author>
+ </Creator>
+ <Manufacturer>Generic</Manufacturer>
+ <Model>DMX512 Relay Switch 8CH</Model>
+ <Type>Other</Type>
+ <!-- Relais: 0–127 aus, 128–255 an. Intensity = HTP: beim Stoppen einer Szene wieder aus.
+      (LTP behält in QLC+ den letzten Wert – ein Relais ginge dann nie mehr aus.)
+      Achtung: Grand Master unter 50 % schaltet die Relais ab. -->
+ <Channel Name="Relais 1">
+  <Group Byte="0">Intensity</Group>
+  <Capability Min="0" Max="127">Aus</Capability>
+  <Capability Min="128" Max="255">An</Capability>
+ </Channel>
+ <Channel Name="Relais 2">
+  <Group Byte="0">Intensity</Group>
+  <Capability Min="0" Max="127">Aus</Capability>
+  <Capability Min="128" Max="255">An</Capability>
+ </Channel>
+ <Channel Name="Relais 3">
+  <Group Byte="0">Intensity</Group>
+  <Capability Min="0" Max="127">Aus</Capability>
+  <Capability Min="128" Max="255">An</Capability>
+ </Channel>
+ <Channel Name="Relais 4">
+  <Group Byte="0">Intensity</Group>
+  <Capability Min="0" Max="127">Aus</Capability>
+  <Capability Min="128" Max="255">An</Capability>
+ </Channel>
+ <Channel Name="Relais 5">
+  <Group Byte="0">Intensity</Group>
+  <Capability Min="0" Max="127">Aus</Capability>
+  <Capability Min="128" Max="255">An</Capability>
+ </Channel>
+ <Channel Name="Relais 6">
+  <Group Byte="0">Intensity</Group>
+  <Capability Min="0" Max="127">Aus</Capability>
+  <Capability Min="128" Max="255">An</Capability>
+ </Channel>
+ <Channel Name="Relais 7">
+  <Group Byte="0">Intensity</Group>
+  <Capability Min="0" Max="127">Aus</Capability>
+  <Capability Min="128" Max="255">An</Capability>
+ </Channel>
+ <Channel Name="Relais 8">
+  <Group Byte="0">Intensity</Group>
+  <Capability Min="0" Max="127">Aus</Capability>
+  <Capability Min="128" Max="255">An</Capability>
+ </Channel>
+ <Mode Name="8 Channel">
+  <Channel Number="0">Relais 1</Channel>
+  <Channel Number="1">Relais 2</Channel>
+  <Channel Number="2">Relais 3</Channel>
+  <Channel Number="3">Relais 4</Channel>
+  <Channel Number="4">Relais 5</Channel>
+  <Channel Number="5">Relais 6</Channel>
+  <Channel Number="6">Relais 7</Channel>
+  <Channel Number="7">Relais 8</Channel>
+ </Mode>
+ <Physical>
+  <Bulb Type="Other" Lumens="0" ColourTemperature="0"/>
+  <Dimensions Weight="0.19" Width="190" Height="36" Depth="110"/>
+  <Lens Name="Other" DegreesMin="0" DegreesMax="0"/>
+  <Focus Type="Fixed" PanMax="0" TiltMax="0"/>
+  <Technical PowerConsumption="0" DmxConnector="3-pin"/>
+ </Physical>
+</FixtureDefinition>

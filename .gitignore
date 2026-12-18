@@ -2,3 +2,8 @@
 __pycache__
 # lokale Kopien der Autostart-Projekte (ansible/deploy.yml)
 build/
+# Hallenplan und Rayon-Exporte mit Zufallsnamen bleiben lokal; committet werden nur
+# docs/HalleABuB_lights.dxf und docs/Lights.csv (feste Namen, siehe plan.rayon im Patch-Plan)
+docs/hallenplan.png
+docs/HalleABuB_*-*.dxf
+docs/Lights-adressen.csv

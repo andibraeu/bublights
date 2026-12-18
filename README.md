@@ -9,12 +9,15 @@ interaktive Aktionen per Taster (Grobhandtaster aus `serendipity-switch`, ESP32 
 | `fixtures/Euchips-PX24500.qxf` | Fixture für den DMX-Decoder PX24500 (RGB- und 3-Kanal-Dimmer-Modus, je 3 Kanäle) |
 | `fixtures/Cameo-FLAT-PRO-7-G2.qxf` | Cameo FLAT PRO 7 G2 (13-, 10- und 5-Kanal-Modus) – die QLC+-Bibliothek kennt nur die G1 |
 | `fixtures/Shelly-Bulb-virtual.qxf` | Virtuelle Fixture für Shelly-Bulbs (Dimmer + RGBW), gelesen von der Shelly-Bridge |
+| `fixtures/DMX-Relay-8CH.qxf` | DMX512-Relais-Box, 8 Kanäle an/aus (für die 7-Segment-Anzeige) |
 | `tools/retro_wash.py` | Generator für Funktionen und Virtual Console in beliebigen Workspaces |
 | `tools/show.py` | Erzeugt den Show-Workspace aus dem Patch-Plan |
+| `tools/rayon_sync.py` | Gleicht den Rayon-Hallenplan (DXF + Tabelle) mit dem Patch-Plan ab |
 | `show/patch.yaml` | Patch-Plan der Veranstaltung: Geräte, Adressen, Zonen, Farben, Stimmungen, Szenen |
 | `show/show.qxw` | Erzeugter Show-Workspace (nicht von Hand bearbeiten, siehe unten) |
 | `ansible/` | Playbook: Shelly-Bridge (als systemd-Dienst) und Show-Datei auf den Pi bringen |
-| `docs/hallenplan.png` | Hallenplan; die Koordinaten im Patch-Plan beziehen sich darauf |
+| `docs/hallenplan.png` | Hallenplan; die Koordinaten im Patch-Plan beziehen sich darauf (nur lokal, nicht im Repo) |
+| `docs/HalleABuB_lights.dxf`, `docs/Lights.csv` | Rayon-Exporte: Leuchten-Layer und Leuchten-Tabelle (für `tools/rayon_sync.py`) |
 | `uking-retro.qxw` | Workspace mit 2 Geräten (DMX 1 und 34, 33-Kanal-Modus) zum Ausprobieren |
 
 ## Show-Workspace (Veranstaltung)
@@ -54,7 +57,19 @@ Die Show ist nach Ebenen aufgebaut, nicht nach Geräten: **Farbe** (Stimmungen d
 
 **Seite „Aktionen“**: Raum (Herzschlag überall, Welle durch den Raum) und Bühne (die
 Retro-Wash-Aktionen aus `tools/retro_wash.py` inkl. Gewitter mit Taste G). Hier hängen die
-OSC-Eingänge des Tasters.
+OSC-Eingänge des Tasters. Daneben die **Anzeige** (siehe unten).
+
+**7-Segment-Anzeige** (`display` im Patch-Plan): sieben 230-V-LED-Röhren an einer DMX-Relais-Box,
+der achte Ausgang schaltet einen Rahmen. Sie gehört zu keiner Zone – Stimmungen und Raum-Aktionen
+schalten sie nicht. Buttons: Ziffern 0–9 und Aus im Solo-Frame, Rahmen extra. Beim **Countdown**
+der Bühne (Aktion 9) zählt sie mit: ab `countdown_from` (6) je Sekunde eine Ziffer, die 12 COBs der
+Retro Washes gehen dazu gleichmäßig aus; bei 0 Blitz, danach blinkt der Rahmen zweimal (~9 s).
+Die Relais-Kanäle sind normale Intensity-Kanäle (HTP, gehen beim Stoppen aus – LTP-Kanäle behalten
+in QLC+ ihren letzten Wert, ein Relais ginge dann nie mehr aus) und werden nie überblendet
+(`ExcludeFade`), sonst schalten sie mitten in einer Blende. Damit sich eine stehende Ziffer nicht mit
+dem Countdown mischt, stoppt der Countdown vorher alle Anzeige-Buttons. Grand Master unter 50 %
+schaltet die Relais ab. Relais und LED-Netzteile sind träge (Röhren brauchen bis ~0,5 s zum An- und
+Ausgehen): nicht schneller als etwa 1 Hz schalten.
 
 **Taster**: zusätzlich zu `/retro/aktion/1…9` gibt es `/retro/aktion/11` (Herzschlag überall) und
 `/retro/aktion/12` (Welle durch den Raum, von links nach rechts im Hallenplan). Teilnehmende
@@ -74,6 +89,28 @@ Herzschlag der Bühne (Aktion 2).
 (anhand des Widget-Pfads). QLC+ dabei nicht mit derselben Datei offen haben.
 
 Der Strip am Euchips hat keinen Dimmer-Kanal – der Helligkeitsregler der Bühne wirkt dort nicht.
+
+### Abgleich mit dem Rayon-Hallenplan
+
+Der Hallenplan wird in Rayon gepflegt (Layer `infra_licht`). Rayon ist die Quelle für die Positionen
+der Leuchten, der Patch-Plan die für die Adressen. Der DXF-Export enthält von jeder Leuchte nur
+Symbol und Position, keine Namen und Felder – deshalb bekommt jede Leuchte in Rayon einen **Tag**
+mit ihrem Namen (dicht an die Leuchte setzen). Dann:
+
+```sh
+tools/rayon_sync.py                                        # Bericht
+tools/rayon_sync.py --write                                # Positionen + Namen übernehmen
+tools/rayon_sync.py --export-csv docs/Lights-adressen.csv  # Tabelle mit Adressen (lokal)
+```
+
+Exporte immer unter festem Namen ablegen (überschreiben): DXF nur mit dem Leuchten-Layer als
+`docs/HalleABuB_lights.dxf`, die Tabelle als `docs/Lights.csv`. Beide sind im Repo, so zeigt die
+Git-Historie, wie sich der Plan verändert hat.
+
+Der Bericht zeigt, welche Leuchte zu welchem Gerät gehört (Feld `rayon:` im Patch-Plan), was nur
+auf einer Seite vorkommt, Abweichungen bei Universum und Hersteller gegenüber der Tabelle und die
+**DMX-Adressen zum Eintragen in Rayon**. Einstellungen unter `plan.rayon` im Patch-Plan (Layer,
+Umrechnung Meter → Pixel des Hallenplans, Symbole der DMX-Technik, Tabellenzeilen ohne Gerät).
 
 ## Shelly-Bulbs
 

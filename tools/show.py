@@ -47,7 +47,13 @@ PROFILES = {
     "shelly":     {"dimmer": [0], "rgbw": (1, 2, 3, 4), "heads": 1},
     "strip":      {"dimmer": [], "rgb": (0, 1, 2), "heads": 1},
     "retro-wash": {"dimmer": [rw.DIMMER], "retro": True, "heads": 6},
+    "relay-8":    {"dimmer": [], "relay": True, "heads": 1},
 }
+
+# 7-Segment-Anzeige: Segmente je Ziffer (a = oben, im Uhrzeigersinn, g = Mitte)
+DIGITS = {0: "abcdef", 1: "bc", 2: "abdeg", 3: "abcdg", 4: "bcfg",
+          5: "acdfg", 6: "acdefg", 7: "abc", 8: "abcdefg", 9: "abcdfg"}
+DISPLAY_COLOUR = 0x4E342E
 
 # Layout der Seite „Licht“ (Pixel)
 PAGE_W, PAGE_H = 1920, 1080
@@ -139,6 +145,13 @@ class Plan:
             for spec in z.get("fixtures") or []:
                 ftype = d["fixture_types"][spec["type"]]
                 self.fixtures.append(Fixture(len(self.fixtures), spec, ftype, zkey, self.universes[spec["universe"]]))
+        # Anzeige: Gerät ohne Zone (keine Stimmungen, keine Raum-Aktionen)
+        self.display = None
+        if d.get("display"):
+            spec = d["display"]
+            self.display = Fixture(len(self.fixtures), spec, d["fixture_types"][spec["type"]], None,
+                                   self.universes[spec["universe"]])
+            self.fixtures.append(self.display)
         self.check()
 
     def zone_fixtures(self, zkey):
@@ -158,6 +171,20 @@ class Plan:
                 used[(f.universe, ch)] = f.key
         keys = [f.key for f in self.fixtures]
         errors += [f"ID {k} mehrfach vergeben" for k in set(keys) if keys.count(k) > 1]
+        if self.display:
+            spec, n = self.display.spec, self.display.ftype["channels"]
+            outs = dict(spec.get("segments") or {})
+            if sorted(outs) != list("abcdefg"):
+                errors.append("display: segments braucht genau die Segmente a–g")
+            if spec.get("frame"):
+                outs["Rahmen"] = spec["frame"]
+            for seg, out in outs.items():
+                if not isinstance(out, int) or not 1 <= out <= n:
+                    errors.append(f"display: Ausgang {out} für {seg} gibt es nicht (1–{n})")
+            if len(set(outs.values())) != len(outs):
+                errors.append("display: ein Relais-Ausgang ist mehrfach vergeben")
+            if not 1 <= spec.get("countdown_from", 9) <= 9:
+                errors.append("display: countdown_from muss zwischen 1 und 9 liegen")
         for zkey, z in self.zones.items():
             for m in z["moods"]:
                 mood = self.moods.get(m)
@@ -270,7 +297,9 @@ def build_fixtures(plan, helpers):
         out.append(el("Fixture", children=[
             el("Manufacturer", text=t["manufacturer"]), el("Model", text=t["model"]), el("Mode", text=t["mode"]),
             el("ID", text=f.id), el("Name", text=f.key), el("Universe", text=f.universe),
-            el("Address", text=f.address), el("Channels", text=t["channels"])]))
+            el("Address", text=f.address), el("Channels", text=t["channels"]),
+            # Relais nie überblenden (sonst schalten sie mitten in der Blende)
+            *([el("ExcludeFade", text=",".join(map(str, range(t["channels"]))))] if f.profile.get("relay") else [])]))
     for zkey, (fid, uni, addr, chans) in helpers.items():
         n = len(chans)
         out.append(el("Fixture", children=[
@@ -334,13 +363,50 @@ def build_zone_functions(F, plan, zkey, mood_fade=1500):
     return out
 
 
-def build_retro(F, plan):
+def display_values(plan):
+    """Szenenwerte der Anzeige: (ziffer(k) -> Werte, Rahmen an -> Werte oder {})"""
+    d = plan.display
+    seg = {s: out - 1 for s, out in d.spec["segments"].items()}
+    frame = d.spec.get("frame")
+
+    def digit(k):
+        return {d.id: {ch: 255 if s in (DIGITS[k] if k is not None else "") else 0 for s, ch in seg.items()}}
+
+    return digit, ({d.id: {frame - 1: 255}} if frame else {})
+
+
+def build_display(F, plan):
+    """Anzeige: Ziffern 0–9, Aus, Rahmen. Rückgabe: {schlüssel: funktions-id} (leer ohne Anzeige)"""
+    if not plan.display:
+        return {}
+    digit, frame = display_values(plan)
+    A = "Anzeige"
+    ids = {k: F.scene(f"Anzeige {k}", digit(k), A) for k in range(10)}
+    # „Aus“ setzt nichts (HTP): im Solo-Frame stoppt es nur die laufende Ziffer; Rahmen extra
+    ids["aus"] = F.scene("Anzeige aus", digit(None), A)
+    if frame:
+        ids["rahmen"] = F.scene("Anzeige Rahmen", frame, A)
+    return ids
+
+
+def build_retro(F, plan, display_ids=None):
     """Retro-Wash-Funktionen (Lauflichter, Aktionen) ohne eigene Farben. Rückgabe: ids aus retro_wash."""
     fxs = sorted((f for f in plan.fixtures if f.type == "retro-wash"), key=lambda f: (f.universe, f.address))
     if not fxs:
         return {}
     F.prefix = "Retro Wash"
-    ids = rw.build_functions(F, [f.id for f in fxs], colours=False)
+    countdown = None
+    if plan.display:
+        # die Anzeige zählt beim Countdown mit (Ziffer in derselben Szene wie die COBs)
+        digit, frame = display_values(plan)
+        countdown = {"from": plan.display.spec.get("countdown_from", 9), "digit": digit, "frame": frame}
+    ids = rw.build_functions(F, [f.id for f in fxs], colours=False, countdown=countdown)
+    if display_ids:
+        # Die Relais-Kanäle sind HTP (beim Stoppen wieder aus) – eine stehende Ziffer würde sich mit
+        # dem Countdown mischen. Deshalb vorher alle Anzeige-Buttons stoppen.
+        stop = script(F, "Countdown: Anzeige freimachen", "Aktionen",
+                      [f"stopfunction:{fid}" for fid in display_ids.values()])
+        ids["countdown"] = collection(F, "Aktion: Countdown mit Anzeige", [stop, ids["countdown"]], "Aktionen")
     ids["fixtures"] = fxs
     # Herzschlag der Bühne wie der im ganzen Raum: COB-Hintergrund (Lauflicht, Voll) während der
     # Schläge dämpfen, sonst verwischt ein laufendes Lauflicht den Takt
@@ -445,7 +511,7 @@ def collection(F, name, fids, folder):
 def build_global_actions(F, plan):
     """Übergreifende Aktionen; nur Zonen, die teilnehmen, und keine langsamen Geräte (Shelly)."""
     def members(action):
-        return [f for f in plan.fixtures if not f.slow
+        return [f for f in plan.fixtures if not f.slow and f.zone
                 and action in (plan.zones[f.zone].get("global_actions") or [])]
 
     def flash(fxs, colour, level):
@@ -616,12 +682,30 @@ def build_rooms_page(W, plan, zone_funcs, cob_funcs, helpers, scene_ids, action_
     return children, y0 + 150 + (row + 1) * (zh + 10)
 
 
-def build_actions_page(W, plan, retro, action_ids):
+def display_frame(W, plan, display_ids, x, y):
+    """Anzeige: Ziffern und Aus in einem Solo-Frame (immer nur eine Ziffer), Rahmen extra."""
+    keys = list(range(10)) + ["aus"]
+    btns = [resize(W.button("Aus" if k == "aus" else str(k), display_ids[k], 10 + 68 * (i % 6),
+                            40 + 68 * (i // 6), 0x303030 if k == "aus" else DISPLAY_COLOUR), 60, 60)
+            for i, k in enumerate(keys)]
+    children = [W.frame("Ziffer", 10, 10, 20 + 68 * 6, 190, btns, solo=True)]
+    w = 20 + 68 * 6 + 10
+    if "rahmen" in display_ids:
+        children.append(resize(W.button("Rahmen", display_ids["rahmen"], w, 50, DISPLAY_COLOUR), BTN_W, BTN_H))
+        w += BTN_W + 10
+    return W.frame(plan.display.spec.get("name", "Anzeige"), x, y, w + 10, 220, children)
+
+
+def build_actions_page(W, plan, retro, action_ids, display_ids=None):
     """Seite „Aktionen“: alles Einmalige, mit den OSC-Pfaden für den Taster."""
     osc = plan.data["global_actions"]
     room = [W.button(osc[k]["label"], fid, 10 + 140 * i, 40, ACTION_COLOUR, osc=f"/aktion/{osc[k]['osc']}")
             for i, (k, fid) in enumerate(action_ids.items())]
-    frames = [W.frame("Raum", 10, 10, max(300, 20 + 140 * len(room)), 140, room)]
+    room_w = max(300, 20 + 140 * len(room))
+    frames = [W.frame("Raum", 10, 10, room_w, 140, room)]
+    if display_ids:
+        # rechts neben „Raum“ und „Bühne“ (Bühne: 6 Buttons breit)
+        frames.append(display_frame(W, plan, display_ids, 10 + max(room_w, 20 + 140 * 6 if retro else 0) + 20, 10))
     if retro:
         # Bühne: Retro-Wash-Aktionen mit festen OSC-Nummern (1–9; Schlange nur ab 2 Geräten)
         acts = [("Alle COBs 5 s", "alle", 0x007583, 1), ("Herzschlag", "herz", 0x8B1A1A, 2),
@@ -696,7 +780,8 @@ def main():
     for zkey in plan.zones:
         F.prefix = "Show"
         zone_funcs[zkey] = build_zone_functions(F, plan, zkey)
-    retro = build_retro(F, plan)
+    display_ids = build_display(F, plan)
+    retro = build_retro(F, plan, display_ids)
     cob_funcs = {zkey: build_cob_layer(F, plan, zkey, retro) for zkey in plan.zones}
     helpers = cob_helpers(plan, cob_funcs)
     F.prefix = "Show"
@@ -707,7 +792,7 @@ def main():
     # Zwei VC-Seiten. Die Web-Oberfläche von QLC+ 5.3 vermisst Slider auf einer beim Laden
     # verborgenen Seite nicht neu (40 px Schiebeweg) – das behebt ansible/deploy.yml auf dem Pi.
     rooms, rooms_h = build_rooms_page(W, plan, zone_funcs, cob_funcs, helpers, scene_ids, action_ids)
-    acts, acts_h = build_actions_page(W, plan, retro, action_ids)
+    acts, acts_h = build_actions_page(W, plan, retro, action_ids, display_ids)
     pages = [page_frame("Räume", 0, rooms, max(PAGE_H, rooms_h + 10)),
              page_frame("Aktionen", 1, acts, max(PAGE_H, acts_h + 10))]
 

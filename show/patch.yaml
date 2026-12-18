@@ -9,6 +9,17 @@
 plan:
   image: docs/hallenplan.png
   size: [1140, 700]
+  # Abgleich mit dem Rayon-Plan (tools/rayon_sync.py): Leuchten-Layer im DXF-Export und
+  # Umrechnung Meter -> Pixel (aus den bisherigen Positionen eingepasst, ±0,3 m).
+  rayon:
+    dxf: docs/HalleABuB_lights.dxf    # Export -> DXF, nur der Leuchten-Layer, immer unter diesem Namen
+    csv: docs/Lights.csv              # Export der Leuchten-Tabelle
+    layer: infra_licht
+    scale: 24.54                      # Pixel pro Meter
+    offset: [34.0, -190.6]
+    infra:                            # Symbole auf dem Layer, die keine Leuchten sind
+      Block: DMX-Technik              # DMX-Zentrale (Wohnzimmer), 8-fach-Switch (Hackspace)
+    csv_ignore: [DMX Zentrale]        # Zeilen der Rayon-Tabelle ohne Gerät
 
 universes:
   # dmx_usb: Ausgangsname genau wie in QLC+ (Ein-/Ausgänge, Plugin „DMX USB“). Beide Adapter
@@ -78,6 +89,12 @@ fixture_types:
     channels: 5
     def: fixtures/Shelly-Bulb-virtual.qxf
     slow: true                        # WLAN: nimmt an schnellen Taster-Aktionen nicht teil
+  relay-8:                            # DMX512 Relay Switch 8CH (12 V, 10 A je Kanal): nur an/aus
+    manufacturer: Generic
+    model: DMX512 Relay Switch 8CH
+    mode: 8 Channel
+    channels: 8
+    def: fixtures/DMX-Relay-8CH.qxf
 
 # Zonen in der Reihenfolge, in der sie auf der Oberfläche erscheinen.
 #   moods:          Stimmungen der Zone (siehe unten), die erste ist „aus“
@@ -90,10 +107,10 @@ zones:
     cobs: [aus, glimmen, voll, synchron, gegenlaeufig, fortlaufend, schlange, oben-unten]
     global_actions: [herzschlag, welle]
     fixtures:
-      - {id: rw1,       type: retro-wash, universe: nord, address: 1,  pos: [75, 168]}   # TODO: welcher RW steht wo?
-      - {id: rw2,       type: retro-wash, universe: nord, address: 34, pos: [140, 103]}
-      - {id: bue-c1,    type: cameo,      universe: nord, address: 67, pos: [52, 170]}
-      - {id: bue-strip, type: strip,      universe: nord, address: 81, pos: [60, 200]}   # unter der Bühne, TODO: Lage
+      - {id: rw1,       type: retro-wash, universe: nord, address: 1,  pos: [81, 166], rayon: "Retro Wash 1"}   # TODO: welcher RW steht wo?
+      - {id: rw2,       type: retro-wash, universe: nord, address: 34, pos: [142, 105], rayon: "Retro Wash 2"}
+      - {id: bue-c1,    type: cameo,      universe: nord, address: 67, pos: [58, 175], rayon: "PAR 1"}
+      - {id: bue-strip, type: strip,      universe: nord, address: 81, pos: [98, 131], rayon: "LED Stripe 1"}   # unter der Bühne, TODO: Lage
     # Reserve Nord 84–100
 
   infostaende:
@@ -101,33 +118,35 @@ zones:
     moods: [aus, arbeitslicht, warm, kuehl, regenbogen]
     global_actions: [herzschlag, welle]
     fixtures:
-      - {id: inf-c1, type: cameo, universe: nord, address: 101, pos: [145, 60]}
-      - {id: inf-c2, type: cameo, universe: nord, address: 114, pos: [163, 82]}
-      - {id: inf-c3, type: cameo, universe: nord, address: 127, pos: [455, 82]}
-      - {id: inf-c4, type: cameo, universe: nord, address: 140, pos: [338, 262]}
-    # Reserve Nord 161–200: Uking-PARs (8 Kanäle) auf 161, 169, 177, 185
+      - {id: inf-c1, type: cameo, universe: nord, address: 101, pos: [153, 54], rayon: "PAR 3"}
+      - {id: inf-c2, type: cameo, universe: nord, address: 114, pos: [162, 85], rayon: "PAR 2"}
+      - {id: inf-c3, type: cameo, universe: nord, address: 127, pos: [460, 75], rayon: "PAR 6"}
+      - {id: inf-c4, type: cameo, universe: nord, address: 140, pos: [339, 270], rayon: "PAR 8"}
+      - {id: inf-p1, type: uking-par, universe: nord, address: 161, pos: [544, 125], rayon: "Akku PAR 3"}   # ZQ01026 (Akku)
+    # Reserve Nord 169–200: Uking-PARs (8 Kanäle) auf 169, 177, 185
 
   ausstellung:
     name: Ausstellung
     moods: [aus, arbeitslicht, warm, kuehl, regenbogen]
     global_actions: [herzschlag, welle]
     fixtures:
-      - {id: aus-c1, type: cameo, universe: nord, address: 201, pos: [573, 245]}  # bei „Wasserkarte“
-      - {id: aus-c2, type: cameo, universe: sued, address: 81,  pos: [288, 468]}  # Ausstellung FOSSHW
+      - {id: aus-c1, type: cameo, universe: nord, address: 201, pos: [572, 245], rayon: "PAR 7"}  # bei „Wasserkarte“
+      - {id: aus-c2, type: cameo, universe: sued, address: 81,  pos: [289, 466], rayon: "PAR 14"}  # Ausstellung FOSSHW
+      - {id: aus-p1, type: uking-par, universe: nord, address: 214, pos: [481, 280], rayon: "Akku PAR 4"}  # ZQ01026 (Akku)
 
   wohnzimmer:
     name: Wohnzimmer
     moods: [aus, gemuetlich, warm, kuehl, regenbogen, pastell]
     global_actions: [herzschlag, welle]
     fixtures:
-      - {id: wz-c1, type: cameo,  universe: sued,   address: 1,  pos: [45, 248]}
-      - {id: wz-c2, type: cameo,  universe: sued,   address: 14, pos: [45, 388]}
-      - {id: wz-c3, type: cameo,  universe: sued,   address: 27, pos: [52, 438]}
-      - {id: wz-c4, type: cameo,  universe: sued,   address: 40, pos: [172, 445]}
-      - {id: wz-c5, type: cameo,  universe: sued,   address: 53, pos: [185, 437]}  # TODO: wirklich zwei an dieser Stelle?
-      - {id: wz-s1, type: shelly, universe: shelly, address: 1,  pos: [97, 258],  host: 192.168.1.220}
-      - {id: wz-s2, type: shelly, universe: shelly, address: 11, pos: [195, 318], host: TODO}
-      - {id: wz-s3, type: shelly, universe: shelly, address: 21, pos: [113, 407], host: TODO}
+      - {id: wz-c1, type: cameo,  universe: sued,   address: 1,  pos: [43, 253], rayon: "PAR 9"}
+      - {id: wz-c2, type: cameo,  universe: sued,   address: 14, pos: [45, 393], rayon: "PAR 10"}
+      - {id: wz-c3, type: cameo,  universe: sued,   address: 27, pos: [50, 438], rayon: "PAR 11"}
+      - {id: wz-c4, type: cameo,  universe: sued,   address: 40, pos: [170, 449], rayon: "PAR 12"}
+      - {id: wz-c5, type: cameo,  universe: sued,   address: 53, pos: [187, 438], rayon: "PAR 13"}  # TODO: wirklich zwei an dieser Stelle?
+      - {id: wz-s1, type: shelly, universe: shelly, address: 1,  pos: [95, 259],  host: 192.168.1.220, rayon: "Shelly Bulb 3"}
+      - {id: wz-s2, type: shelly, universe: shelly, address: 11, pos: [190, 319], host: TODO, rayon: "Shelly Bulb 1"}
+      - {id: wz-s3, type: shelly, universe: shelly, address: 21, pos: [109, 408], host: TODO, rayon: "Shelly Bulb 2"}
     # Reserve Süd 66–80
 
   hackspace:
@@ -135,25 +154,47 @@ zones:
     moods: [aus, arbeitslicht, warm, kuehl, regenbogen]
     global_actions: [herzschlag, welle]
     fixtures:
-      - {id: hs-p1, type: uking-par, universe: sued, address: 101, pos: [857, 283]}   # ZQ01061
-      - {id: hs-p2, type: uking-par, universe: sued, address: 109, pos: [865, 382]}   # ZQ01061
-      - {id: hs-p3, type: uking-par, universe: sued, address: 117, pos: [870, 477]}   # ZQ01061
-      - {id: hs-test, type: party-spot, universe: sued, address: 125, pos: [860, 330]}  # Test-Strahler, TODO: Platz
-    # Reserve Süd 133–160: weitere Uking-PARs auf 133, 141, 149
+      - {id: hs-p1, type: uking-par, universe: sued, address: 101, pos: [871, 485], rayon: "Akku PAR 1"}   # ZQ01026 (Akku)
+      - {id: hs-p2, type: uking-par, universe: sued, address: 109, pos: [956, 485], rayon: "Akku PAR 2"}   # ZQ01026 (Akku)
+    # Süd 117–124: Relais-Box der Anzeige (siehe display)
+    # Reserve Süd 125–160: weitere Uking-PARs auf 125, 133, 141, 149
+    # (bis 18.12. hier: 3× ZQ01061 mit Kabel und der Eurolite-Teststrahler, jetzt Reserve)
 
   workshop:
     name: Workshop
     moods: [aus, arbeitslicht, warm]
     global_actions: []                # hier wird gearbeitet
     fixtures:
-      - {id: ws-c1, type: cameo, universe: sued, address: 161, pos: [828, 515]}
-      - {id: ws-c2, type: cameo, universe: sued, address: 174, pos: [1118, 515]}
-      - {id: ws-c3, type: cameo, universe: sued, address: 187, pos: [830, 603]}
-      - {id: ws-c4, type: cameo, universe: sued, address: 200, pos: [1117, 603]}
+      - {id: ws-c1, type: cameo, universe: sued, address: 161, pos: [828, 515], rayon: "PAR 16"}
+      - {id: ws-c2, type: cameo, universe: sued, address: 174, pos: [1124, 512], rayon: "PAR 15"}
+      - {id: ws-c3, type: cameo, universe: sued, address: 187, pos: [824, 610], rayon: "PAR 4"}
+      - {id: ws-c4, type: cameo, universe: sued, address: 200, pos: [1115, 607], rayon: "PAR 5"}
 
   # TODO: Schwebende Figuren mit Shellys (Shelly-Universum ab 101), sobald Positionen feststehen.
 
-# Noch nicht verplant (Reserve): 1× ZQ01061, 4× ZQ01026 (Akku), ggf. 2. Streifen.
+# 7-Segment-Anzeige aus LED-Röhren (230 V, je Ausgang eine Röhre) an der Relais-Box im Hackspace.
+# Gehört zu keiner Zone: Stimmungen und Raum-Aktionen schalten sie nicht. Eigener Bereich auf der
+# Seite „Aktionen“ (Ziffern 0–9, Aus, Rahmen); beim Countdown der Retro Washes zählt sie mit.
+#   segments: Relais-Ausgang (1–8) je Segment, a = oben, dann im Uhrzeigersinn, g = Mitte
+#        a
+#      f   b
+#        g
+#      e   c
+#        d
+#   frame: Ausgang für den Rahmen (weitere Röhren um die Ziffer), weglassen wenn nicht vorhanden
+display:
+  id: anzeige
+  name: Anzeige
+  type: relay-8
+  universe: sued
+  address: 117
+  pos: [849, 295]
+  rayon: "DMX Steuergerät für LED-Röhren"
+  segments: {a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7}
+  frame: 8
+  countdown_from: 6                   # 12 COBs der Retro Washes / 6 = je Ziffer zwei COBs aus
+
+# Noch nicht verplant (Reserve): 4× ZQ01061 (Kabel), Eurolite-Teststrahler, ggf. 2. Streifen.
 
 # Farben als Anteile der LED-Farben (0–255). Geräte ohne Weiß/Amber mischen diese aus RGB.
 colors:
