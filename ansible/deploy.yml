@@ -1,9 +1,9 @@
-# Deployt die Shelly-Bridge (und auf Wunsch Show-Datei + Fixtures) auf den Licht-Pi.
+# Deployt Shelly- und WLED-Bridge (und auf Wunsch Show-Datei + Fixtures) auf den Licht-Pi.
 #
-#   ansible-playbook -i ansible/inventory.ini ansible/deploy.yml                    # Bridge + Patch-Plan
+#   ansible-playbook -i ansible/inventory.ini ansible/deploy.yml                    # Bridges + Patch-Plan
 #   ansible-playbook -i ansible/inventory.ini ansible/deploy.yml --tags all,show    # dazu show.qxw + Fixtures
 #
-# Die Bridge wird nur neu gestartet, wenn sich Skript, Patch-Plan oder Dienst geändert haben.
+# Die Bridges werden nur neu gestartet, wenn sich Skript, Patch-Plan oder Dienst geändert haben.
 - name: bublights auf den Licht-Pi
   hosts: lichtpi
   vars:
@@ -19,12 +19,21 @@
     qlcplus_web_port: 9999
 
   tasks:
-    - name: PyYAML installieren
+    # apt nur, wenn PyYAML fehlt: so läuft das Playbook auch ohne Internet auf dem Pi
+    - name: PyYAML vorhanden?
+      ansible.builtin.command: /usr/bin/python3 -c "import yaml"
+      register: pyyaml
+      changed_when: false
+      failed_when: false
+      check_mode: false
+
+    - name: PyYAML installieren (braucht Internet)
       ansible.builtin.apt:
         name: python3-yaml
         state: present
-        cache_valid_time: 86400
+        update_cache: true
       become: true
+      when: pyyaml.rc != 0
 
     - name: Verzeichnisse anlegen
       ansible.builtin.file:
@@ -38,14 +47,21 @@
         src: "{{ repo }}/tools/shelly_bridge.py"
         dest: "{{ bublights_dir }}/tools/shelly_bridge.py"
         mode: "0755"
-      notify: Bridge neu starten
+      notify: [Bridge neu starten, WLED-Bridge neu starten]    # WLED nutzt den E1.31-Empfang mit
+
+    - name: WLED-Bridge kopieren
+      ansible.builtin.copy:
+        src: "{{ repo }}/tools/wled_bridge.py"
+        dest: "{{ bublights_dir }}/tools/wled_bridge.py"
+        mode: "0755"
+      notify: WLED-Bridge neu starten
 
     - name: Patch-Plan kopieren
       ansible.builtin.copy:
         src: "{{ repo }}/show/patch.yaml"
         dest: "{{ bublights_dir }}/show/patch.yaml"
         mode: "0644"
-      notify: Bridge neu starten
+      notify: [Bridge neu starten, WLED-Bridge neu starten]
 
     - name: systemd-Dienst einrichten
       ansible.builtin.template:
@@ -55,12 +71,21 @@
       become: true
       notify: Bridge neu starten
 
-    - name: Dienst aktivieren und starten
+    - name: systemd-Dienst der WLED-Bridge einrichten
+      ansible.builtin.template:
+        src: wled-bridge.service.j2
+        dest: /etc/systemd/system/wled-bridge.service
+        mode: "0644"
+      become: true
+      notify: WLED-Bridge neu starten
+
+    - name: Dienste aktivieren und starten
       ansible.builtin.systemd_service:
-        name: shelly-bridge
+        name: "{{ item }}"
         enabled: true
         state: started
         daemon_reload: true
+      loop: [shelly-bridge, wled-bridge]
       become: true
 
     # ---- Nur mit --tags all,show: Show-Datei als Autostart-Projekt von QLC+
@@ -92,7 +117,8 @@
 
     - name: Show aus dem Patch-Plan erzeugen (Ein-/Ausgaben des Pi bleiben erhalten)
       ansible.builtin.command:
-        argv: [python3, "{{ repo }}/tools/show.py", "{{ repo }}/show/patch.yaml", -o, "{{ local_qxw }}"]
+        # Python von Ansible selbst: das hat PyYAML immer dabei
+        argv: ["{{ ansible_playbook_python }}", "{{ repo }}/tools/show.py", "{{ repo }}/show/patch.yaml", -o, "{{ local_qxw }}"]
       delegate_to: localhost
       changed_when: false
       tags: [never, show]
@@ -138,7 +164,8 @@
 
   post_tasks:
     - name: Bridge-Status prüfen
-      ansible.builtin.command: systemctl is-active shelly-bridge
+      ansible.builtin.command: "systemctl is-active {{ item }}"
+      loop: [shelly-bridge, wled-bridge]
       register: bridge_state
       changed_when: false
       failed_when: bridge_state.stdout != "active"
@@ -179,6 +206,13 @@
     - name: Bridge neu starten
       ansible.builtin.systemd_service:
         name: shelly-bridge
+        state: restarted
+        daemon_reload: true
+      become: true
+
+    - name: WLED-Bridge neu starten
+      ansible.builtin.systemd_service:
+        name: wled-bridge
         state: restarted
         daemon_reload: true
       become: true

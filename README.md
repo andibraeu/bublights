@@ -9,13 +9,14 @@ interaktive Aktionen per Taster (Grobhandtaster aus `serendipity-switch`, ESP32 
 | `fixtures/Euchips-PX24500.qxf` | Fixture für den DMX-Decoder PX24500 (RGB- und 3-Kanal-Dimmer-Modus, je 3 Kanäle) |
 | `fixtures/Cameo-FLAT-PRO-7-G2.qxf` | Cameo FLAT PRO 7 G2 (13-, 10- und 5-Kanal-Modus) – die QLC+-Bibliothek kennt nur die G1 |
 | `fixtures/Shelly-Bulb-virtual.qxf` | Virtuelle Fixture für Shelly-Bulbs (Dimmer + RGBW), gelesen von der Shelly-Bridge |
+| `fixtures/WLED-virtual.qxf` | Virtuelle Fixture für das WLED-Gerät (Preset + Live-Effekte), gelesen von der WLED-Bridge |
 | `fixtures/DMX-Relay-8CH.qxf` | DMX512-Relais-Box, 8 Kanäle an/aus (für die 7-Segment-Anzeige) |
 | `tools/retro_wash.py` | Generator für Funktionen und Virtual Console in beliebigen Workspaces |
 | `tools/show.py` | Erzeugt den Show-Workspace aus dem Patch-Plan |
 | `tools/rayon_sync.py` | Gleicht den Rayon-Hallenplan (DXF + Tabelle) mit dem Patch-Plan ab |
 | `show/patch.yaml` | Patch-Plan der Veranstaltung: Geräte, Adressen, Zonen, Farben, Stimmungen, Szenen |
 | `show/show.qxw` | Erzeugter Show-Workspace (nicht von Hand bearbeiten, siehe unten) |
-| `ansible/` | Playbook: Shelly-Bridge (als systemd-Dienst) und Show-Datei auf den Pi bringen |
+| `ansible/` | Playbook: Shelly- und WLED-Bridge (als systemd-Dienste) und Show-Datei auf den Pi bringen |
 | `docs/hallenplan.png` | Hallenplan; die Koordinaten im Patch-Plan beziehen sich darauf (nur lokal, nicht im Repo) |
 | `docs/HalleABuB_lights.dxf`, `docs/Lights.csv` | Rayon-Exporte: Leuchten-Layer und Leuchten-Tabelle (für `tools/rayon_sync.py`) |
 | `uking-retro.qxw` | Workspace mit 2 Geräten (DMX 1 und 34, 33-Kanal-Modus) zum Ausprobieren |
@@ -57,7 +58,8 @@ Die Show ist nach Ebenen aufgebaut, nicht nach Geräten: **Farbe** (Stimmungen d
 
 **Seite „Aktionen“**: Raum (Herzschlag überall, Welle durch den Raum) und Bühne (die
 Retro-Wash-Aktionen aus `tools/retro_wash.py` inkl. Gewitter mit Taste G). Hier hängen die
-OSC-Eingänge des Tasters. Daneben die **Anzeige** (siehe unten).
+OSC-Eingänge des Tasters. Daneben die **Anzeige** (siehe unten) und die Presets des **WLED-Geräts**
+(siehe [WLED](#wled)).
 
 **7-Segment-Anzeige** (`display` im Patch-Plan): sieben 230-V-LED-Röhren an einer DMX-Relais-Box,
 der achte Ausgang schaltet einen Rahmen. Sie gehört zu keiner Zone – Stimmungen und Raum-Aktionen
@@ -112,6 +114,42 @@ auf einer Seite vorkommt, Abweichungen bei Universum und Hersteller gegenüber d
 **DMX-Adressen zum Eintragen in Rayon**. Einstellungen unter `plan.rayon` im Patch-Plan (Layer,
 Umrechnung Meter → Pixel des Hallenplans, Symbole der DMX-Technik, Tabellenzeilen ohne Gerät).
 
+## WLED
+
+Das WLED-Gerät (`wled` im Patch-Plan) ist eine virtuelle Fixture auf Universum 5: Aktiv,
+Preset-Nummer und Live-Kanäle für Effekte. QLC+ gibt das Universum per E1.31 an `127.0.0.1:5569` aus,
+`tools/wled_bridge.py` liest es und ruft `/win&T=0`, `/win&T=1` und `/win&PL=<n>` auf.
+Playlists haben in WLED ebenfalls eine Preset-Nummer und funktionieren genauso.
+
+Auf der Seite „Aktionen“ gibt es **Aus** und einen Button je Preset (Solo-Frame). Wird der laufende
+Button noch einmal gedrückt oder „Alles stoppen“, läuft wieder das Standard-Preset (`default` im
+Patch-Plan); das gilt auch direkt nach dem Start von QLC+. Dunkel wird es nur mit **Aus**, solange
+der Button aktiv ist. Gesamt-Szenen können es
+mitschalten (`wled: <Nummer>` oder `wled: aus`), bisher macht das nur „Alles aus“.
+
+1. `tools/wled_bridge.py --presets <IP>` listet alle Presets im Format des Patch-Plans.
+2. `host` und `presets` im Patch-Plan eintragen, testen mit `tools/wled_bridge.py --send 1`
+   (Preset 1) und `--send 0` (aus), dann `tools/show.py`.
+3. Neben QLC+ `tools/wled_bridge.py -v` starten. Auf dem Pi läuft sie als Dienst `wled-bridge`
+   (Playbook siehe [Shelly-Bulbs](#shelly-bulbs), Log: `journalctl -u wled-bridge -f`).
+
+**Effekte im Takt**: Presets per HTTP sind dafür zu träge. Bei Effekten schickt die Bridge die Farben
+direkt per UDP (WLED-Realtime, Port 21324) und gibt das Schild danach wieder frei. `effects` im
+Patch-Plan legt fest, woran es teilnimmt:
+- `herzschlag`, `welle`: Raum-Aktionen – pulsiert rot bzw. blitzt auf, wenn die Welle an seiner
+  Position (`pos`) vorbeikommt.
+- `buehne`: Aktionen der Retro Washes. Die 12 COBs steuern 12 Abschnitte des Schilds; Herzschlag rot,
+  Gewitter blitzt über das ganze Schild.
+- `lauflicht`: COB-Lauflichter der Bühne laufen mit, solange kein Preset gewählt ist.
+
+Vorrang: Aus > Effekt > gewähltes Preset > Lauflicht > Standard-Preset. Test ohne QLC+:
+`tools/wled_bridge.py --demo`. In WLED muss „Receive UDP realtime“ an sein (Config → Sync Interfaces).
+
+Ohne `default` im Patch-Plan ist das Gerät aus, solange kein Preset aktiv ist. Änderungen
+über die WLED-Oberfläche oder einen Neustart des WLED-Geräts bemerkt sie nicht: dann den Button
+aus- und wieder einschalten. Grand Master unter 50 % wirkt wie „nichts
+aktiv“, das Schild zeigt dann also das Standard-Preset.
+
 ## Shelly-Bulbs
 
 QLC+ kann Shellys nicht direkt ansteuern. Die Bulbs sind virtuelle Fixtures (Dimmer, R, G, B, W) auf
@@ -121,7 +159,8 @@ von Hand: Ausgang „E1.31 / 127.0.0.1“ – Multicast-Standard oder Unicast, b
 Die Bridge muss deshalb auf demselben Rechner wie QLC+ laufen. Sendet eine zweite QLC+-Instanz,
 wird sie ignoriert und gemeldet.
 
-1. Bulb ins Licht-WLAN, IP herausfinden (Shelly-App oder DHCP-Liste), am besten fest reservieren.
+1. Bulb ins Licht-WLAN, IP herausfinden (`tools/shelly_bridge.py --find` listet alle Shellys im Netz),
+   am besten fest reservieren.
 2. Prüfen (von einem Rechner im Licht-WLAN): `tools/shelly_bridge.py --probe <IP>` – zeigt Modell
    und erkannte API und lässt die Bulb Rot, Grün, Blau, Weiß, Kerze und Aus zeigen.
 3. IP im Patch-Plan beim Gerät eintragen (`host: "<IP>"`), dann `tools/show.py`.
@@ -136,12 +175,12 @@ bis Daten kommen). Einrichten und aktualisieren per Ansible – IP und Benutzer 
 `ansible/inventory.ini` eintragen:
 
 ```sh
-ansible-playbook -i ansible/inventory.ini ansible/deploy.yml                  # Bridge + Patch-Plan
+ansible-playbook -i ansible/inventory.ini ansible/deploy.yml                  # Bridges + Patch-Plan
 ansible-playbook -i ansible/inventory.ini ansible/deploy.yml --tags all,show  # dazu show.qxw + Fixtures
 ```
 
-Das Playbook installiert `python3-yaml`, kopiert Skript und Patch-Plan nach `~/bublights` und
-startet die Bridge nur neu, wenn sich etwas geändert hat. Log auf dem Pi: `journalctl -u shelly-bridge -f`.
+Das Playbook installiert `python3-yaml`, falls es fehlt (nur dafür braucht der Pi Internet), kopiert Skripte und Patch-Plan nach `~/bublights` und
+startet die Bridges nur neu, wenn sich etwas geändert hat. Log auf dem Pi: `journalctl -u shelly-bridge -f`.
 
 Mit `show` wird zusätzlich das **Autostart-Projekt** von QLC+ aktualisiert. Die Web-Oberfläche
 (Configuration → Autostart „current“) legt es als Kopie in `~/.qlcplus/autostart.qxw` ab, samt den

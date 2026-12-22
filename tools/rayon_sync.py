@@ -133,8 +133,9 @@ def main():
         sym["px"] = (round(s * sym["x"] + ox), round(-s * sym["y"] + oy))
 
     fixtures = {f["id"]: dict(f, zone=zk) for zk, z in data["zones"].items() for f in z["fixtures"]}
-    if data.get("display"):
-        fixtures[data["display"]["id"]] = dict(data["display"], zone=None)
+    for key in ("display", "wled"):               # Geräte ohne Zone, eigene Abschnitte
+        if data.get(key):
+            fixtures[data[key]["id"]] = dict(data[key], zone=None)
     types = data["fixture_types"]
     problems = []
 
@@ -173,21 +174,30 @@ def main():
         pairs[fid] = (i, how)
         taken.add(i)
 
-    by_name = {q["name"]: i for i, q in enumerate(lights) if q["name"]}
-    for fid, f in fixtures.items():
-        if f.get("rayon") in by_name:
-            take(fid, by_name[f["rayon"]], "Name")
-    for i, q in enumerate(lights):
-        fid = next((w for w in re.split(r"[\s,;]+", q["name"] or "") if w in fixtures), None)
-        if fid and fid not in pairs and i not in taken:
-            take(fid, i, "ID im Tag")
-
     def dist(fid, i):
         (fx, fy), (sx, sy) = fixtures[fid]["pos"], lights[i]["px"]
         return math.hypot(fx - sx, fy - sy)
 
+    by_name = {}
+    for i, q in enumerate(lights):
+        if q["name"]:
+            by_name.setdefault(q["name"], []).append(i)
+    double = {name for name, idx in by_name.items() if len(idx) > 1}
+    for name in sorted(double, key=natural):
+        problems.append(f"„{name}“ gibt es im Plan {len(by_name[name])}-mal: "
+                        + ", ".join(str(list(lights[i]["px"])) for i in by_name[name]) + " – in Rayon umbenennen")
+    for fid, f in fixtures.items():
+        # bei doppelten Namen das Symbol, das am nächsten an der bisherigen Position liegt
+        idx = [i for i in by_name.get(f.get("rayon"), []) if i not in taken]
+        if idx:
+            take(fid, min(idx, key=lambda i: dist(fid, i)) if f.get("pos") else idx[0], "Name")
+    for i, q in enumerate(lights):
+        fid = next((w for w in re.split(r"[\s,;]+", (q["name"] or "").lower()) if w in fixtures), None)
+        if fid and fid not in pairs and i not in taken:
+            take(fid, i, "ID im Tag")
+
     # Lage: global kürzeste Paare zuerst; Symbole mit fremdem Rayon-Namen nicht umdeuten
-    cand = sorted((dist(fid, i), fid, i) for fid in fixtures if fid not in pairs
+    cand = sorted((dist(fid, i), fid, i) for fid, f in fixtures.items() if fid not in pairs and f.get("pos")
                   for i in range(len(lights)) if i not in taken)
     for d, fid, i in cand:
         if fid in pairs or i in taken or d > max_px:
@@ -206,16 +216,17 @@ def main():
         if fid not in pairs:
             continue
         i, how = pairs[fid]
-        q, d = lights[i], dist(fid, i)
+        old = list(f.get("pos") or [])            # noch ohne Position: nur über Tag zugeordnet
+        q, d = lights[i], dist(fid, i) if old else 0
         moved = f"  verschoben um {d / s:.1f} m" if d >= 3 else ""
         name = q["name"] or f.get("rayon") or "–"
-        print(f"  {fid:10} {name:14} {str(list(f['pos'])):12} -> {str(list(q['px'])):12} ({how}){moved}")
-        if list(q["px"]) != list(f["pos"]):
+        print(f"  {fid:10} {name:14} {str(old or '–'):12} -> {str(list(q['px'])):12} ({how}){moved}")
+        if list(q["px"]) != old:
             pos_updates[fid] = q["px"]
         if q["name"] and f.get("rayon") != q["name"]:
             if f.get("rayon"):
                 problems.append(f"{fid}: in patch.yaml „{f['rayon']}“, im Plan getaggt als „{q['name']}“")
-            else:
+            elif q["name"] not in double:
                 name_updates[fid] = q["name"]
 
     missing = [fid for fid in fixtures if fid not in pairs]
@@ -224,7 +235,7 @@ def main():
         print("\nNur in patch.yaml (kein Symbol gefunden):")
         for fid in missing:
             f = fixtures[fid]
-            print(f"  {fid:10} {f.get('rayon', '–'):14} {f['type']:11} {list(f['pos'])}")
+            print(f"  {fid:10} {f.get('rayon', '–'):14} {f['type']:11} {list(f.get('pos') or []) or 'noch ohne Position'}")
     if extra:
         print("\nNur im Rayon-Plan (kein Gerät in patch.yaml):")
         for q in extra:
@@ -303,6 +314,21 @@ def main():
     n = 0
     for fid in set(pos_updates) | set(name_updates):
         m = re.search(r"\{id:\s*" + re.escape(fid) + r"\s*,[^\n]*\}", text)
+        block = re.search(r"^  id: " + re.escape(fid) + r"[ \t]*\n(?:  .*\n)*", text, re.M)
+        if not m and block:                       # eigener Abschnitt (display, wled): ein Feld je Zeile
+            new = block.group(0)
+            values = {}
+            if fid in pos_updates:
+                values["pos"] = "[{}, {}]".format(*pos_updates[fid])
+            if fid in name_updates:
+                values["rayon"] = f'"{name_updates[fid]}"'
+            for key, val in values.items():
+                new, found = re.subn(rf"^  {key}: (\[[^\]]*\]|\"[^\"]*\")", lambda _: f"  {key}: {val}", new, count=1, flags=re.M)
+                if not found:
+                    new = new.rstrip("\n") + f"\n  {key}: {val}\n"
+            text = text[:block.start()] + new + text[block.end():]
+            n += 1
+            continue
         if not m:
             print(f"WARNUNG: Zeile für {fid} nicht gefunden, bitte von Hand anpassen")
             continue

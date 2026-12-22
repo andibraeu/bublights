@@ -1,0 +1,18 @@
+# Verwaltet von ansible/deploy.yml – Änderungen dort machen.
+# Log: journalctl -u wled-bridge -f
+
+[Unit]
+Description=bublights WLED-Bridge (E1.31 von QLC+ -> WLED per HTTP)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User={{ bublights_user }}
+WorkingDirectory={{ bublights_dir }}
+ExecStart=/usr/bin/python3 tools/wled_bridge.py
+Restart=always
+RestartSec=3
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

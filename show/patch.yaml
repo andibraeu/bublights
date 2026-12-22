@@ -43,6 +43,11 @@ universes:
     number: 4
     output: Loopback (intern)         # Gesamt-Szenen „drücken“ darüber die COB-Buttons
     loopback: true
+  wled:
+    number: 5
+    output: E1.31 an 127.0.0.1:5569   # virtuell, wird von tools/wled_bridge.py gelesen
+    e131_local: true
+    e131_port: 5569                   # eigener Port, auf 5568 lauscht die Shelly-Bridge
 
 # Taster (Grobhandtaster): OSC-Eingang auf Universum 2, Port 7701, Pfad /retro/aktion/N.
 osc:
@@ -95,6 +100,12 @@ fixture_types:
     mode: 8 Channel
     channels: 8
     def: fixtures/DMX-Relay-8CH.qxf
+  wled:
+    manufacturer: WLED
+    model: Presets (virtual)
+    mode: Preset + Live
+    channels: 19
+    def: fixtures/WLED-virtual.qxf
 
 # Zonen in der Reihenfolge, in der sie auf der Oberfläche erscheinen.
 #   moods:          Stimmungen der Zone (siehe unten), die erste ist „aus“
@@ -144,9 +155,10 @@ zones:
       - {id: wz-c3, type: cameo,  universe: sued,   address: 27, pos: [50, 438], rayon: "PAR 11"}
       - {id: wz-c4, type: cameo,  universe: sued,   address: 40, pos: [170, 449], rayon: "PAR 12"}
       - {id: wz-c5, type: cameo,  universe: sued,   address: 53, pos: [187, 438], rayon: "PAR 13"}  # TODO: wirklich zwei an dieser Stelle?
-      - {id: wz-s1, type: shelly, universe: shelly, address: 1,  pos: [95, 259],  host: 192.168.1.220, rayon: "Shelly Bulb 3"}
-      - {id: wz-s2, type: shelly, universe: shelly, address: 11, pos: [190, 319], host: TODO, rayon: "Shelly Bulb 1"}
-      - {id: wz-s3, type: shelly, universe: shelly, address: 21, pos: [109, 408], host: TODO, rayon: "Shelly Bulb 2"}
+      - {id: wz-s1, type: shelly, universe: shelly, address: 1,  pos: [190, 319],  host: TODO, rayon: "Shelly Bulb 1"}
+      - {id: wz-s3, type: shelly, universe: shelly, address: 21, pos: [95, 259], host: TODO, rayon: "Shelly Bulb 3"}
+      - {id: wz-s2, type: shelly, universe: shelly, address: 11, pos: [333, 359], host: 192.168.1.102, rayon: "Shelly Bulb 2"}   # noch nicht angeschlossen
+      - {id: wz-s9, type: shelly, universe: shelly, address: 31, pos: [406, 272], host: 192.168.1.109, rayon: "Shelly Bulb 9"}   # noch nicht angeschlossen
     # Reserve Süd 66–80
 
   hackspace:
@@ -170,7 +182,19 @@ zones:
       - {id: ws-c3, type: cameo, universe: sued, address: 187, pos: [824, 610], rayon: "PAR 4"}
       - {id: ws-c4, type: cameo, universe: sued, address: 200, pos: [1115, 607], rayon: "PAR 5"}
 
-  # TODO: Schwebende Figuren mit Shellys (Shelly-Universum ab 101), sobald Positionen feststehen.
+  # Schwebende Figuren an der Truss, je eine Shelly-Bulb. IPs finden: tools/shelly_bridge.py --find
+  figuren:
+    name: Figuren
+    moods: [aus, gemuetlich, warm, kuehl, regenbogen, pastell]
+    global_actions: []                # nur Shellys: zu langsam für Taster-Aktionen
+    fixtures:
+      - {id: fig-s4,  type: shelly, universe: shelly, address: 101, pos: [503, 296], host: 192.168.1.104, rayon: "Shelly Bulb 4"}
+      - {id: fig-s5,  type: shelly, universe: shelly, address: 111, pos: [431, 244], host: 192.168.1.105, rayon: "Shelly Bulb 5"}
+      - {id: fig-s6,  type: shelly, universe: shelly, address: 121, pos: [554, 355], host: 192.168.1.106, rayon: "Shelly Bulb 6"}
+      - {id: fig-s8,  type: shelly, universe: shelly, address: 131, pos: [441, 469], host: 192.168.1.108, rayon: "Shelly Bulb 8"}
+      - {id: fig-s11, type: shelly, universe: shelly, address: 141, pos: [379, 408], host: 192.168.1.111, rayon: "Shelly Bulb 11"}
+      - {id: fig-s12, type: shelly, universe: shelly, address: 151, pos: [366, 314], host: 192.168.1.110, rayon: "Shelly Bulb 12"}
+      - {id: fig-s7,  type: shelly, universe: shelly, address: 171, pos: [459, 254], host: 192.168.1.107, rayon: "Shelly Bulb 7"}
 
 # 7-Segment-Anzeige aus LED-Röhren (230 V, je Ausgang eine Röhre) an der Relais-Box im Hackspace.
 # Gehört zu keiner Zone: Stimmungen und Raum-Aktionen schalten sie nicht. Eigener Bereich auf der
@@ -188,11 +212,58 @@ display:
   type: relay-8
   universe: sued
   address: 117
-  pos: [849, 295]
+  pos: [847, 277]
   rayon: "DMX Steuergerät für LED-Röhren"
   segments: {a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7}
   frame: 8
   countdown_from: 6                   # 12 COBs der Retro Washes / 6 = je Ziffer zwei COBs aus
+
+# WLED-Gerät (v0.13.3 „Toki+SR“), geschaltet per HTTP über tools/wled_bridge.py. Gehört zu keiner
+# Zone: eigener Bereich auf der Seite „Aktionen“ mit Aus und einem Button je Preset.
+#   presets: Preset-Nummer in WLED -> Beschriftung, Reihenfolge = Reihenfolge der Buttons.
+#            Alle Presets des Geräts zeigt tools/wled_bridge.py --presets
+#   default: Preset, wenn in QLC+ keins aktiv ist (weglassen = dann aus). Wirklich aus: Button „Aus“.
+#   effects: woran das Schild live (Farben per UDP, im Takt) teilnimmt, danach kehrt es zurück:
+#            herzschlag, welle = Raum-Aktionen; buehne = Aktionen der Retro Washes;
+#            lauflicht = COB-Lauflichter der Bühne (nur solange kein Preset gewählt ist)
+#   leds, chase_color: LED-Anzahl und Farbe (RGB) der Lauflichter auf dem Schild
+wled:
+  id: wled
+  name: WLED
+  type: wled
+  universe: wled
+  address: 1
+  host: 192.168.1.113                 # MAC c0:49:ef:ff:ec:34, im Router fest reservieren
+  default: 5                          # läuft, solange in QLC+ kein Preset aktiv ist (wie Boot-Preset im Gerät)
+  effects: [herzschlag, welle, buehne, lauflicht]
+  leds: 78
+  chase_color: [255, 130, 40]
+  presets:
+    17: Playlist OpsNormal            # Playlist
+    23: Playlist RAIN                 # Playlist
+    1: Default Camp23
+    10: Default Lowpower
+    22: Default Heartbeat
+    11: Blink
+    12: Blink swap
+    2: Breathe
+    13: Chase MULTI
+    14: Chase ONE
+    5: Colorful slow fade
+    4: Colorful smooth
+    7: Crazy eyes Green
+    8: Crazy eyes Purple
+    3: Dissolve swap
+    6: Glitter
+    16: Heartbeat Green
+    15: Heartbeat Purple
+    18: Lightning Green
+    19: Lightning Purple
+    20: Meteor Green
+    21: Meteor Purple
+    9: Oscillate
+  pos: [402, 354]
+  rayon: "WLED Schild"
 
 # Noch nicht verplant (Reserve): 4× ZQ01061 (Kabel), Eurolite-Teststrahler, ggf. 2. Streifen.
 
@@ -247,11 +318,12 @@ global_actions:
   welle:      {label: Welle durch den Raum, osc: 12}
 
 # Gesamt-Szenen: setzen jede Zone auf eine Stimmung und die COB-Ebene (fehlend = unverändert).
+# Optional wled: Preset-Nummer oder aus.
 # TODO: Ablauf der Veranstaltung -> Liste vor Ort anpassen.
 scenes:
-  einlass:  {label: Einlass,  zones: {buehne: warm, infostaende: warm, ausstellung: warm, wohnzimmer: gemuetlich, hackspace: kuehl, workshop: arbeitslicht}, cobs: {buehne: glimmen}}
-  programm: {label: Programm, zones: {buehne: talk, infostaende: warm, ausstellung: warm, wohnzimmer: gemuetlich, hackspace: kuehl}, cobs: {buehne: voll}}
-  pause:    {label: Pause,    zones: {buehne: regenbogen, wohnzimmer: pastell}, cobs: {buehne: synchron}}
-  party:    {label: Party,    zones: {buehne: party, infostaende: regenbogen, ausstellung: regenbogen, wohnzimmer: regenbogen, hackspace: regenbogen}, cobs: {buehne: schlange}}
-  ende:     {label: Ende,     zones: {buehne: arbeitslicht, infostaende: arbeitslicht, ausstellung: arbeitslicht, wohnzimmer: warm, hackspace: arbeitslicht, workshop: arbeitslicht}, cobs: {buehne: voll}}
-  aus:      {label: Alles aus, zones: {buehne: aus, infostaende: aus, ausstellung: aus, wohnzimmer: aus, hackspace: aus, workshop: aus}, cobs: {buehne: aus}}
+  einlass:  {label: Einlass,  zones: {buehne: warm, infostaende: warm, ausstellung: warm, wohnzimmer: gemuetlich, figuren: gemuetlich, hackspace: kuehl, workshop: arbeitslicht}, cobs: {buehne: glimmen}}
+  programm: {label: Programm, zones: {buehne: talk, infostaende: warm, ausstellung: warm, wohnzimmer: gemuetlich, figuren: gemuetlich, hackspace: kuehl}, cobs: {buehne: voll}}
+  pause:    {label: Pause,    zones: {buehne: regenbogen, wohnzimmer: pastell, figuren: pastell}, cobs: {buehne: synchron}}
+  party:    {label: Party,    zones: {buehne: party, infostaende: regenbogen, ausstellung: regenbogen, wohnzimmer: regenbogen, figuren: regenbogen, hackspace: regenbogen}, cobs: {buehne: schlange}}
+  ende:     {label: Ende,     zones: {buehne: arbeitslicht, infostaende: arbeitslicht, ausstellung: arbeitslicht, wohnzimmer: warm, figuren: warm, hackspace: arbeitslicht, workshop: arbeitslicht}, cobs: {buehne: voll}}
+  aus:      {label: Alles aus, zones: {buehne: aus, infostaende: aus, ausstellung: aus, wohnzimmer: aus, figuren: aus, hackspace: aus, workshop: aus}, cobs: {buehne: aus}, wled: aus}

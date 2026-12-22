@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE FixtureDefinition>
+<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition">
+ <Creator>
+  <Name>Q Light Controller Plus</Name>
+  <Version>5.3.0</Version>
+  <Author>Andreas Bräu</Author>
+ </Creator>
+ <Manufacturer>WLED</Manufacturer>
+ <Model>Presets (virtual)</Model>
+ <Type>Other</Type>
+ <!-- Kein echtes DMX-Gerät: die WLED-Bridge liest das Universum per E1.31 und schaltet per HTTP.
+      Aktiv ist Intensity (HTP): beim Stoppen der Szene fällt es auf 0, dann läuft das
+      Standard-Preset (wled.default im Patch-Plan). Preset ist es nicht –
+      sonst würde der Grand Master die Preset-Nummer verändern. -->
+ <Channel Name="Aktiv">
+  <Group Byte="0">Intensity</Group>
+  <Capability Min="0" Max="127">Standard</Capability>
+  <Capability Min="128" Max="255">Preset-Kanal gilt</Capability>
+ </Channel>
+ <Channel Name="Preset">
+  <Group Byte="0">Effect</Group>
+  <Capability Min="0" Max="0">Kein Preset</Capability>
+  <Capability Min="1" Max="250">Preset-Nummer</Capability>
+  <Capability Min="251" Max="255">Aus</Capability>
+ </Channel>
+ <Channel Name="Effekt läuft">
+  <Group Byte="0">Intensity</Group>
+  <Capability Min="0" Max="0">Nein</Capability>
+  <Capability Min="1" Max="255">Ja</Capability>
+ </Channel>
+ <Channel Name="Lauflicht läuft">
+  <Group Byte="0">Intensity</Group>
+  <Capability Min="0" Max="0">Nein</Capability>
+  <Capability Min="1" Max="255">Ja</Capability>
+ </Channel>
+ <Channel Name="Red" Preset="IntensityRed"/>
+ <Channel Name="Green" Preset="IntensityGreen"/>
+ <Channel Name="Blue" Preset="IntensityBlue"/>
+ <Channel Name="Abschnitt 1" Preset="IntensityDimmer"/>
+ <Channel Name="Abschnitt 2" Preset="IntensityDimmer"/>
+ <Channel Name="Abschnitt 3" Preset="IntensityDimmer"/>
+ <Channel Name="Abschnitt 4" Preset="IntensityDimmer"/>
+ <Channel Name="Abschnitt 5" Preset="IntensityDimmer"/>
+ <Channel Name="Abschnitt 6" Preset="IntensityDimmer"/>
+ <Channel Name="Abschnitt 7" Preset="IntensityDimmer"/>
+ <Channel Name="Abschnitt 8" Preset="IntensityDimmer"/>
+ <Channel Name="Abschnitt 9" Preset="IntensityDimmer"/>
+ <Channel Name="Abschnitt 10" Preset="IntensityDimmer"/>
+ <Channel Name="Abschnitt 11" Preset="IntensityDimmer"/>
+ <Channel Name="Abschnitt 12" Preset="IntensityDimmer"/>
+ <Mode Name="Preset + Live">
+  <Channel Number="0">Aktiv</Channel>
+  <Channel Number="1">Preset</Channel>
+  <Channel Number="2">Effekt läuft</Channel>
+  <Channel Number="3">Lauflicht läuft</Channel>
+  <Channel Number="4">Red</Channel>
+  <Channel Number="5">Green</Channel>
+  <Channel Number="6">Blue</Channel>
+  <Channel Number="7">Abschnitt 1</Channel>
+  <Channel Number="8">Abschnitt 2</Channel>
+  <Channel Number="9">Abschnitt 3</Channel>
+  <Channel Number="10">Abschnitt 4</Channel>
+  <Channel Number="11">Abschnitt 5</Channel>
+  <Channel Number="12">Abschnitt 6</Channel>
+  <Channel Number="13">Abschnitt 7</Channel>
+  <Channel Number="14">Abschnitt 8</Channel>
+  <Channel Number="15">Abschnitt 9</Channel>
+  <Channel Number="16">Abschnitt 10</Channel>
+  <Channel Number="17">Abschnitt 11</Channel>
+  <Channel Number="18">Abschnitt 12</Channel>
+ </Mode>
+ <Physical>
+  <Bulb Type="LED" Lumens="0" ColourTemperature="0"/>
+  <Dimensions Weight="0.1" Width="60" Height="60" Depth="30"/>
+  <Lens Name="Other" DegreesMin="0" DegreesMax="0"/>
+  <Focus Type="Fixed" PanMax="0" TiltMax="0"/>
+  <Technical PowerConsumption="5" DmxConnector="Other"/>
+ </Physical>
+</FixtureDefinition>

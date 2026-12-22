@@ -48,12 +48,18 @@ PROFILES = {
     "strip":      {"dimmer": [], "rgb": (0, 1, 2), "heads": 1},
     "retro-wash": {"dimmer": [rw.DIMMER], "retro": True, "heads": 6},
     "relay-8":    {"dimmer": [], "relay": True, "heads": 1},
+    "wled":       {"dimmer": [], "rgb": (4, 5, 6), "wled": True, "heads": 1},
 }
 
 # 7-Segment-Anzeige: Segmente je Ziffer (a = oben, im Uhrzeigersinn, g = Mitte)
 DIGITS = {0: "abcdef", 1: "bc", 2: "abdeg", 3: "abcdg", 4: "bcfg",
           5: "acdfg", 6: "acdefg", 7: "abc", 8: "abcdefg", 9: "abcdfg"}
 DISPLAY_COLOUR = 0x4E342E
+WLED_COLOUR = 0x4A148C
+# Live-Kanäle des WLED-Schilds (siehe tools/wled_bridge.py): „Effekt läuft“, „Lauflicht läuft“,
+# Farbe über alles (rgb im Profil) und 12 Abschnitte = COBs der ersten beiden Retro Washes
+WLED_HOLD, WLED_CHASE, WLED_SEG = 2, 3, range(7, 19)
+WLED_EFFECTS = ("herzschlag", "welle", "buehne", "lauflicht")
 
 # Layout der Seite „Licht“ (Pixel)
 PAGE_W, PAGE_H = 1920, 1080
@@ -152,6 +158,13 @@ class Plan:
             self.display = Fixture(len(self.fixtures), spec, d["fixture_types"][spec["type"]], None,
                                    self.universes[spec["universe"]])
             self.fixtures.append(self.display)
+        # WLED: ebenfalls ohne Zone
+        self.wled = None
+        if d.get("wled"):
+            spec = d["wled"]
+            self.wled = Fixture(len(self.fixtures), spec, d["fixture_types"][spec["type"]], None,
+                                self.universes[spec["universe"]])
+            self.fixtures.append(self.wled)
         self.check()
 
     def zone_fixtures(self, zkey):
@@ -185,6 +198,15 @@ class Plan:
                 errors.append("display: ein Relais-Ausgang ist mehrfach vergeben")
             if not 1 <= spec.get("countdown_from", 9) <= 9:
                 errors.append("display: countdown_from muss zwischen 1 und 9 liegen")
+        wled_presets = (self.wled.spec.get("presets") or {}) if self.wled else {}
+        for n in wled_presets:
+            if not isinstance(n, int) or not 1 <= n <= 250:
+                errors.append(f"wled: Preset-Nummer {n} gibt es nicht (1–250)")
+        if self.wled:
+            errors += [f"wled: unbekannter Effekt {e} (möglich: {', '.join(WLED_EFFECTS)})"
+                       for e in self.wled.spec.get("effects") or [] if e not in WLED_EFFECTS]
+        if self.wled and "default" in self.wled.spec and self.wled.spec["default"] not in wled_presets:
+            errors.append(f"wled: default {self.wled.spec['default']} steht nicht unter wled.presets")
         for zkey, z in self.zones.items():
             for m in z["moods"]:
                 mood = self.moods.get(m)
@@ -215,6 +237,8 @@ class Plan:
             for zkey, c in (s.get("cobs") or {}).items():
                 if c not in (self.zones.get(zkey, {}).get("cobs") or []):
                     errors.append(f"Szene {skey}: Zone {zkey} hat keine COB-Option {c}")
+            if "wled" in s and not (self.wled and (s["wled"] == "aus" or s["wled"] in wled_presets)):
+                errors.append(f"Szene {skey}: WLED-Preset {s['wled']} steht nicht unter wled.presets")
         if errors:
             sys.exit("Fehler im Patch-Plan:\n  " + "\n  ".join(errors))
 
@@ -273,7 +297,7 @@ def build_iomap(plan, old):
             if uni.find(q(tag)) is None:
                 uni.append(el(tag, {"Plugin": "Loopback", "Name": "Loopback 1", "UID": "", "Line": 0}))
 
-    # Universen für die Shelly-Bridge: E1.31-Unicast an localhost (gefunden wird der Ausgang über
+    # Universen für Shelly- und WLED-Bridge: E1.31-Unicast an localhost (gefunden wird der Ausgang über
     # den Namen 127.0.0.1, den gibt es auf jedem Rechner). Ein von Hand gesetzter Ausgang bleibt.
     for key, spec in plan.data["universes"].items():
         if not spec.get("e131_local"):
@@ -285,7 +309,7 @@ def build_iomap(plan, old):
             iomap.append(uni)
         if uni.find(q("Output")) is None:
             uni.append(el("Output", {"Plugin": "E1.31", "Name": "127.0.0.1", "UID": "127.0.0.1", "Line": 0}, children=[
-                el("PluginParameters", {"multicast": 0, "ucastIP": "127.0.0.1", "ucastPort": 5568,
+                el("PluginParameters", {"multicast": 0, "ucastIP": "127.0.0.1", "ucastPort": spec.get("e131_port", 5568),
                                         "universe": spec.get("e131_universe", spec["number"])})]))
     return iomap
 
@@ -298,8 +322,10 @@ def build_fixtures(plan, helpers):
             el("Manufacturer", text=t["manufacturer"]), el("Model", text=t["model"]), el("Mode", text=t["mode"]),
             el("ID", text=f.id), el("Name", text=f.key), el("Universe", text=f.universe),
             el("Address", text=f.address), el("Channels", text=t["channels"]),
-            # Relais nie überblenden (sonst schalten sie mitten in der Blende)
-            *([el("ExcludeFade", text=",".join(map(str, range(t["channels"]))))] if f.profile.get("relay") else [])]))
+            # Relais und WLED nie überblenden (sonst schalten sie mitten in der Blende bzw. die
+            # Preset-Nummer läuft durch alle Werte dazwischen)
+            *([el("ExcludeFade", text=",".join(map(str, range(4 if f.profile.get("wled") else t["channels"]))))]
+              if f.profile.get("relay") or f.profile.get("wled") else [])]))
     for zkey, (fid, uni, addr, chans) in helpers.items():
         n = len(chans)
         out.append(el("Fixture", children=[
@@ -389,6 +415,46 @@ def build_display(F, plan):
     return ids
 
 
+def build_wled(F, plan):
+    """WLED: Aus und je Preset eine Szene. Rückgabe: {"aus"|preset-nummer: funktions-id}"""
+    if not plan.wled:
+        return {}
+    fid = plan.wled.id
+    # Kanal 0 = An/Aus (HTP, beim Stoppen aus), Kanal 1 = Preset-Nummer. „Aus“ ist ein eigener
+    # Wert (255): ist gar nichts aktiv, zeigt die Bridge das Preset aus wled.default
+    ids = {"aus": F.scene("WLED aus", {fid: {0: 255, 1: 255}}, "WLED")}
+    for n, label in (plan.wled.spec.get("presets") or {}).items():
+        ids[n] = F.scene(f"WLED {n}: {label}", {fid: {0: 255, 1: n}}, "WLED")
+    return ids
+
+
+def wled_joins(plan, effect):
+    return bool(plan.wled) and effect in (plan.wled.spec.get("effects") or [])
+
+
+def wled_follow(F, plan, fxs, chaser_id, hold, heart=False):
+    """Schild in die Schritte eines Retro-Wash-Chasers aufnehmen: jede COB steuert einen Abschnitt,
+    Blitze in den Ringen (Gewitter) färben das ganze Schild. hold: Kanal, der anzeigt, dass der Effekt
+    läuft (auch in den Pausen). heart: statt der Abschnitte alles rot."""
+    items = {f.get("ID"): f for f in F.items}
+    for sid in {st.text for st in items[str(chaser_id)].findall(q("Step"))}:
+        scene, vals = items[sid], {hold: 255}
+        for i, fx in enumerate(fxs[:2]):
+            fv = next((v for v in scene.findall(q("FixtureVal")) if v.get("ID") == str(fx.id)), None)
+            nums = list(map(int, fv.text.split(","))) if fv is not None and fv.text else []
+            src = dict(zip(nums[::2], nums[1::2]))
+            lit = {c: src[ch] for c, ch in enumerate(rw.COB) if src.get(ch)}
+            if heart:
+                vals[plan.wled.profile["rgb"][0]] = max([0, *lit.values()])
+                continue
+            vals.update({WLED_SEG[6 * i + c]: v for c, v in lit.items()})
+            pixels = [[src.get(ch, 0) for ch in px] for px in rw.PIXEL]
+            if not lit and any(map(any, pixels)):
+                for ch, *v in zip(plan.wled.profile["rgb"], *pixels):
+                    vals[ch] = max(vals.get(ch, 0), *v)
+        scene.append(el("FixtureVal", {"ID": plan.wled.id}, ",".join(f"{c},{v}" for c, v in sorted(vals.items()))))
+
+
 def build_retro(F, plan, display_ids=None):
     """Retro-Wash-Funktionen (Lauflichter, Aktionen) ohne eigene Farben. Rückgabe: ids aus retro_wash."""
     fxs = sorted((f for f in plan.fixtures if f.type == "retro-wash"), key=lambda f: (f.universe, f.address))
@@ -401,6 +467,13 @@ def build_retro(F, plan, display_ids=None):
         digit, frame = display_values(plan)
         countdown = {"from": plan.display.spec.get("countdown_from", 9), "digit": digit, "frame": frame}
     ids = rw.build_functions(F, [f.id for f in fxs], colours=False, countdown=countdown)
+    if wled_joins(plan, "lauflicht"):
+        for _, fid, _ in ids["lauf"]:
+            wled_follow(F, plan, fxs, fid, WLED_CHASE)
+    if wled_joins(plan, "buehne"):
+        for key in ("alle", "herz", "welle", "schlange", "obenunten", "gluehbirne", "funkeln", "countdown", "blitz"):
+            if key in ids:
+                wled_follow(F, plan, fxs, ids[key], WLED_HOLD, heart=key == "herz")
     if display_ids:
         # Die Relais-Kanäle sind HTP (beim Stoppen wieder aus) – eine stehende Ziffer würde sich mit
         # dem Countdown mischen. Deshalb vorher alle Anzeige-Buttons stoppen.
@@ -410,7 +483,8 @@ def build_retro(F, plan, display_ids=None):
     ids["fixtures"] = fxs
     # Herzschlag der Bühne wie der im ganzen Raum: COB-Hintergrund (Lauflicht, Voll) während der
     # Schläge dämpfen, sonst verwischt ein laufendes Lauflicht den Takt
-    mask = F.scene("Herz Hintergrund dunkel (Mask)", masked(fxs, HEART_BACKGROUND), "Aktionen", blend="Mask")
+    dimmed = fxs + ([plan.wled] if wled_joins(plan, "buehne") else [])
+    mask = F.scene("Herz Hintergrund dunkel (Mask)", masked(dimmed, HEART_BACKGROUND), "Aktionen", blend="Mask")
     dark = F.chaser("Herz Hintergrund", [(mask, 0, chaser_duration(F, ids["herz"]), 0)], "Aktionen")
     ids["herz"] = collection(F, "Aktion: Herzschlag (Bühne)", [dark, ids["herz"]], "Aktionen")
     return ids
@@ -462,7 +536,7 @@ def cob_helpers(plan, cob_funcs):
     return out
 
 
-def build_scenes(F, plan, zone_funcs, cob_funcs, helpers):
+def build_scenes(F, plan, zone_funcs, cob_funcs, helpers, wled_ids):
     out = {}
     for skey, s in plan.data["scenes"].items():
         lines = []
@@ -480,6 +554,9 @@ def build_scenes(F, plan, zone_funcs, cob_funcs, helpers):
                 lines += [f"stopfunction:{fid}" for fid, _ in funcs.values()]
                 lines += ["wait:50", f"setfixture:{hid} ch:{chans[c]} val:255", "wait:150",
                           f"setfixture:{hid} ch:{chans[c]} val:0"]
+        if "wled" in s:
+            lines += [f"stopfunction:{fid}" for k, fid in wled_ids.items() if k != s["wled"]]
+            lines.append(f"startfunction:{wled_ids[s['wled']]}")
         out[skey] = script(F, f"Szene: {s['label']}", "Gesamt", lines)
     return out
 
@@ -494,6 +571,8 @@ def masked(fxs, value):
     for f in fxs:
         if f.profile.get("retro"):
             chans = list(rw.COB)
+        elif f.profile.get("wled"):
+            chans = list(WLED_SEG)            # Lauflicht; die Presets ruhen während des Effekts
         else:
             chans = f.profile["dimmer"] or list(f.profile.get("rgb", ()))
         out[f.id] = {ch: value for ch in chans}
@@ -511,8 +590,9 @@ def collection(F, name, fids, folder):
 def build_global_actions(F, plan):
     """Übergreifende Aktionen; nur Zonen, die teilnehmen, und keine langsamen Geräte (Shelly)."""
     def members(action):
-        return [f for f in plan.fixtures if not f.slow and f.zone
-                and action in (plan.zones[f.zone].get("global_actions") or [])]
+        fxs = [f for f in plan.fixtures if not f.slow and f.zone
+               and action in (plan.zones[f.zone].get("global_actions") or [])]
+        return fxs + ([plan.wled] if fxs and wled_joins(plan, action) else [])
 
     def flash(fxs, colour, level):
         return {f.id: {**f.colour(colour, cob=level if colour.get("r") else None), **f.dimmer(level)} for f in fxs}
@@ -520,7 +600,11 @@ def build_global_actions(F, plan):
     def heart(fxs, level):
         """Herzschlag: Retro Wash nur COBs (Ringe und Dimmer bleiben), sonst Rot + Dimmer"""
         return {f.id: rw.cobs([f.id], level)[f.id] if f.profile.get("retro")
-                else {**f.colour({"r": level}), **f.dimmer(level)} for f in fxs}
+                else {**f.colour({"r": level}), **f.dimmer(level), **hold(f)} for f in fxs}
+
+    def hold(f):
+        """WLED: „Effekt läuft“, damit in den Pausen nicht das Preset durchblitzt"""
+        return {WLED_HOLD: 255} if f.profile.get("wled") else {}
 
     A, ids = "Taster", {}
     acts = plan.data["global_actions"]
@@ -529,7 +613,7 @@ def build_global_actions(F, plan):
     if "herzschlag" in acts and fxs:
         stark = F.scene("Herz überall stark", heart(fxs, 255), A)
         schwach = F.scene("Herz überall schwach", heart(fxs, 140), A)
-        pause = F.scene("Herz überall Pause", {}, A)
+        pause = F.scene("Herz überall Pause", {f.id: hold(f) for f in fxs if hold(f)}, A)
         steps = []
         bpms = [78, 78, 76, 74, 72, 70, 68, 66, 63, 60, 58]
         for i, bpm in enumerate(bpms):
@@ -696,16 +780,34 @@ def display_frame(W, plan, display_ids, x, y):
     return W.frame(plan.display.spec.get("name", "Anzeige"), x, y, w + 10, 220, children)
 
 
-def build_actions_page(W, plan, retro, action_ids, display_ids=None):
+def wled_frame(W, plan, wled_ids, x, y):
+    """WLED: Aus und Presets in einem Solo-Frame (immer nur eins)."""
+    presets = plan.wled.spec.get("presets") or {}
+    per_row = min(len(wled_ids), (PAGE_W - 20 - x) // (BTN_W + 8))
+    btns = [resize(W.button("Aus" if k == "aus" else str(presets[k]), fid, 10 + (BTN_W + 8) * (i % per_row),
+                            40 + (BTN_H + 8) * (i // per_row), 0x303030 if k == "aus" else WLED_COLOUR),
+                   BTN_W, BTN_H) for i, (k, fid) in enumerate(wled_ids.items())]
+    rows = (len(btns) + per_row - 1) // per_row
+    h = 50 + rows * (BTN_H + 8)
+    return W.frame(plan.wled.spec.get("name", "WLED"), x, y, 12 + per_row * (BTN_W + 8), h, btns, solo=True), h
+
+
+def build_actions_page(W, plan, retro, action_ids, display_ids=None, wled_ids=None):
     """Seite „Aktionen“: alles Einmalige, mit den OSC-Pfaden für den Taster."""
     osc = plan.data["global_actions"]
     room = [W.button(osc[k]["label"], fid, 10 + 140 * i, 40, ACTION_COLOUR, osc=f"/aktion/{osc[k]['osc']}")
             for i, (k, fid) in enumerate(action_ids.items())]
     room_w = max(300, 20 + 140 * len(room))
     frames = [W.frame("Raum", 10, 10, room_w, 140, room)]
+    # rechts neben „Raum“ und „Bühne“ (Bühne: 6 Buttons breit): Anzeige, darunter WLED
+    right_x, right_y = 10 + max(room_w, 20 + 140 * 6 if retro else 0) + 20, 10
     if display_ids:
-        # rechts neben „Raum“ und „Bühne“ (Bühne: 6 Buttons breit)
-        frames.append(display_frame(W, plan, display_ids, 10 + max(room_w, 20 + 140 * 6 if retro else 0) + 20, 10))
+        frames.append(display_frame(W, plan, display_ids, right_x, right_y))
+        right_y += 220 + 10
+    if wled_ids:
+        frame, h = wled_frame(W, plan, wled_ids, right_x, right_y)
+        frames.append(frame)
+        right_y += h + 10
     if retro:
         # Bühne: Retro-Wash-Aktionen mit festen OSC-Nummern (1–9; Schlange nur ab 2 Geräten)
         acts = [("Alle COBs 5 s", "alle", 0x007583, 1), ("Herzschlag", "herz", 0x8B1A1A, 2),
@@ -725,8 +827,8 @@ def build_actions_page(W, plan, retro, action_ids, display_ids=None):
                  W.button("Himmel dunkel (Flash zum Gewitter)", retro["dunkel"], 290, y, 0x101830,
                           action="Flash", osc="/aktion/4", key="G")]
         frames.append(W.frame("Bühne (Retro Wash)", 10, 160, 20 + 140 * per_row, y + 100, btns))
-        return frames, 160 + y + 100
-    return frames, 160
+        return frames, max(160 + y + 100, right_y)
+    return frames, max(160, right_y)
 
 
 # ---------------------------------------------------------------- Übernahme aus alter Datei
@@ -781,18 +883,19 @@ def main():
         F.prefix = "Show"
         zone_funcs[zkey] = build_zone_functions(F, plan, zkey)
     display_ids = build_display(F, plan)
+    wled_ids = build_wled(F, plan)
     retro = build_retro(F, plan, display_ids)
     cob_funcs = {zkey: build_cob_layer(F, plan, zkey, retro) for zkey in plan.zones}
     helpers = cob_helpers(plan, cob_funcs)
     F.prefix = "Show"
-    scene_ids = build_scenes(F, plan, zone_funcs, cob_funcs, helpers)
+    scene_ids = build_scenes(F, plan, zone_funcs, cob_funcs, helpers, wled_ids)
     action_ids = build_global_actions(F, plan)
 
     W = Widgets(2, plan.universes[plan.data["osc"]["universe"]], plan.data["osc"]["prefix"])
     # Zwei VC-Seiten. Die Web-Oberfläche von QLC+ 5.3 vermisst Slider auf einer beim Laden
     # verborgenen Seite nicht neu (40 px Schiebeweg) – das behebt ansible/deploy.yml auf dem Pi.
     rooms, rooms_h = build_rooms_page(W, plan, zone_funcs, cob_funcs, helpers, scene_ids, action_ids)
-    acts, acts_h = build_actions_page(W, plan, retro, action_ids, display_ids)
+    acts, acts_h = build_actions_page(W, plan, retro, action_ids, display_ids, wled_ids)
     pages = [page_frame("Räume", 0, rooms, max(PAGE_H, rooms_h + 10)),
              page_frame("Aktionen", 1, acts, max(PAGE_H, acts_h + 10))]
 

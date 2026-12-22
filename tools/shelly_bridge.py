@@ -16,6 +16,7 @@ hellsten Anteil normiert, die Helligkeit ergibt sich aus Dimmer × Farbintensit�
 Beispiele:
   tools/shelly_bridge.py                     # show/patch.yaml, alle Bulbs mit host
   tools/shelly_bridge.py --probe 10.0.0.42   # Bulb prüfen: Modell, API, Farbtest
+  tools/shelly_bridge.py --find              # alle Shellys im Netz der eingetragenen Bulbs suchen
 """
 
 import argparse
@@ -27,6 +28,7 @@ import socket
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import yaml
 
@@ -247,6 +249,29 @@ def probe(host):
     print("Fertig. Wenn die Bulb die Farben gezeigt hat, passt alles.")
 
 
+def shelly_info(host, timeout=3):
+    """Geräte-Info (GET /shelly, ohne Anmeldung) oder None"""
+    conn = http.client.HTTPConnection(host, timeout=timeout)
+    try:
+        conn.request("GET", "/shelly")
+        info = json.loads(conn.getresponse().read())
+        return info if "mac" in info else None
+    except (OSError, http.client.HTTPException, ValueError, TypeError):
+        return None
+    finally:
+        conn.close()
+
+
+def find(hosts, known):
+    """Shellys unter hosts auflisten; known: {host: id im Patch-Plan}"""
+    with ThreadPoolExecutor(64) as pool:
+        found = [(h, i) for h, i in zip(hosts, pool.map(shelly_info, hosts)) if i]
+    for host, i in found:
+        print(f"  {host:15} {i.get('name') or 'ohne Namen':24} {i.get('app') or i.get('type') or '?':16} "
+              f"Gen {i.get('gen', 1)}  {i['mac']}  {known.get(host, 'noch nicht im Patch-Plan')}")
+    print(f"{len(found)} Shellys gefunden")
+
+
 # ---------------------------------------------------------------- main
 
 def load_bulbs(plan_path, interval, transition):
@@ -272,6 +297,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("plan", nargs="?", default=os.path.join(ROOT, "show", "patch.yaml"))
     ap.add_argument("--probe", metavar="HOST", help="eine Bulb prüfen (Modell, API, kurzer Farbtest)")
+    ap.add_argument("--find", metavar="NETZ", nargs="?", const="",
+                    help="Shellys suchen, z. B. 192.168.1 (Standard: Netz der Bulbs im Patch-Plan)")
     ap.add_argument("--listen", default="127.0.0.1:5568", help="E1.31-Empfang (Standard: %(default)s)")
     ap.add_argument("--interval", type=float, default=0.2, help="Mindestabstand zwischen Befehlen je Bulb in s")
     ap.add_argument("--transition", type=float, default=0.5,
@@ -282,6 +309,16 @@ def main():
                         format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
     if args.probe:
         probe(args.probe)
+        return
+    if args.find is not None:
+        with open(args.plan, encoding="utf-8") as fh:
+            zones = yaml.safe_load(fh)["zones"].values()
+        known = {str(f["host"]): f["id"] for z in zones for f in z.get("fixtures") or []
+                 if f["type"] == "shelly" and f.get("host") not in (None, "TODO")}
+        net = args.find or next((h.rsplit(".", 1)[0] for h in known), None)
+        if not net:
+            sys.exit("Kein Netz bekannt, bitte angeben: --find 192.168.1")
+        find([f"{net}.{i}" for i in range(1, 255)], known)
         return
     bulbs, universe = load_bulbs(args.plan, args.interval, args.transition)
     if not bulbs:
