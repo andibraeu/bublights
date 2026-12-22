@@ -3167,6 +3167,30 @@
    <Command>setfixture%3A36%20ch%3A1%20val%3A255</Command>
    <Command>wait%3A150</Command>
    <Command>setfixture%3A36%20ch%3A1%20val%3A0</Command>
+   <Command>stopfunction%3A180</Command>
+   <Command>stopfunction%3A181</Command>
+   <Command>stopfunction%3A182</Command>
+   <Command>stopfunction%3A183</Command>
+   <Command>stopfunction%3A184</Command>
+   <Command>stopfunction%3A185</Command>
+   <Command>stopfunction%3A186</Command>
+   <Command>stopfunction%3A188</Command>
+   <Command>stopfunction%3A189</Command>
+   <Command>stopfunction%3A190</Command>
+   <Command>stopfunction%3A191</Command>
+   <Command>stopfunction%3A192</Command>
+   <Command>stopfunction%3A193</Command>
+   <Command>stopfunction%3A194</Command>
+   <Command>stopfunction%3A195</Command>
+   <Command>stopfunction%3A196</Command>
+   <Command>stopfunction%3A197</Command>
+   <Command>stopfunction%3A198</Command>
+   <Command>stopfunction%3A199</Command>
+   <Command>stopfunction%3A200</Command>
+   <Command>stopfunction%3A201</Command>
+   <Command>stopfunction%3A202</Command>
+   <Command>stopfunction%3A203</Command>
+   <Command>startfunction%3A187</Command>
   </Function>
   <Function ID="337" Type="Script" Name="Szene: Programm" Path="Show/Gesamt">
    <Speed FadeIn="0" FadeOut="0" Duration="0" />
@@ -3216,6 +3240,30 @@
    <Command>setfixture%3A36%20ch%3A2%20val%3A255</Command>
    <Command>wait%3A150</Command>
    <Command>setfixture%3A36%20ch%3A2%20val%3A0</Command>
+   <Command>stopfunction%3A180</Command>
+   <Command>stopfunction%3A181</Command>
+   <Command>stopfunction%3A182</Command>
+   <Command>stopfunction%3A183</Command>
+   <Command>stopfunction%3A184</Command>
+   <Command>stopfunction%3A185</Command>
+   <Command>stopfunction%3A186</Command>
+   <Command>stopfunction%3A187</Command>
+   <Command>stopfunction%3A189</Command>
+   <Command>stopfunction%3A190</Command>
+   <Command>stopfunction%3A191</Command>
+   <Command>stopfunction%3A192</Command>
+   <Command>stopfunction%3A193</Command>
+   <Command>stopfunction%3A194</Command>
+   <Command>stopfunction%3A195</Command>
+   <Command>stopfunction%3A196</Command>
+   <Command>stopfunction%3A197</Command>
+   <Command>stopfunction%3A198</Command>
+   <Command>stopfunction%3A199</Command>
+   <Command>stopfunction%3A200</Command>
+   <Command>stopfunction%3A201</Command>
+   <Command>stopfunction%3A202</Command>
+   <Command>stopfunction%3A203</Command>
+   <Command>startfunction%3A188</Command>
   </Function>
   <Function ID="338" Type="Script" Name="Szene: Pause" Path="Show/Gesamt">
    <Speed FadeIn="0" FadeOut="0" Duration="0" />
@@ -3250,6 +3298,30 @@
    <Command>setfixture%3A36%20ch%3A3%20val%3A255</Command>
    <Command>wait%3A150</Command>
    <Command>setfixture%3A36%20ch%3A3%20val%3A0</Command>
+   <Command>stopfunction%3A180</Command>
+   <Command>stopfunction%3A181</Command>
+   <Command>stopfunction%3A182</Command>
+   <Command>stopfunction%3A183</Command>
+   <Command>stopfunction%3A184</Command>
+   <Command>stopfunction%3A185</Command>
+   <Command>stopfunction%3A186</Command>
+   <Command>stopfunction%3A187</Command>
+   <Command>stopfunction%3A188</Command>
+   <Command>stopfunction%3A189</Command>
+   <Command>stopfunction%3A191</Command>
+   <Command>stopfunction%3A192</Command>
+   <Command>stopfunction%3A193</Command>
+   <Command>stopfunction%3A194</Command>
+   <Command>stopfunction%3A195</Command>
+   <Command>stopfunction%3A196</Command>
+   <Command>stopfunction%3A197</Command>
+   <Command>stopfunction%3A198</Command>
+   <Command>stopfunction%3A199</Command>
+   <Command>stopfunction%3A200</Command>
+   <Command>stopfunction%3A201</Command>
+   <Command>stopfunction%3A202</Command>
+   <Command>stopfunction%3A203</Command>
+   <Command>startfunction%3A190</Command>
   </Function>
   <Function ID="339" Type="Script" Name="Szene: Party" Path="Show/Gesamt">
    <Speed FadeIn="0" FadeOut="0" Duration="0" />
@@ -3299,6 +3371,30 @@
    <Command>setfixture%3A36%20ch%3A6%20val%3A255</Command>
    <Command>wait%3A150</Command>
    <Command>setfixture%3A36%20ch%3A6%20val%3A0</Command>
+   <Command>stopfunction%3A180</Command>
+   <Command>stopfunction%3A181</Command>
+   <Command>stopfunction%3A182</Command>
+   <Command>stopfunction%3A183</Command>
+   <Command>stopfunction%3A184</Command>
+   <Command>stopfunction%3A185</Command>
+   <Command>stopfunction%3A186</Command>
+   <Command>stopfunction%3A187</Command>
+   <Command>stopfunction%3A188</Command>
+   <Command>stopfunction%3A190</Command>
+   <Command>stopfunction%3A191</Command>
+   <Command>stopfunction%3A192</Command>
+   <Command>stopfunction%3A193</Command>
+   <Command>stopfunction%3A194</Command>
+   <Command>stopfunction%3A195</Command>
+   <Command>stopfunction%3A196</Command>
+   <Command>stopfunction%3A197</Command>
+   <Command>stopfunction%3A198</Command>
+   <Command>stopfunction%3A199</Command>
+   <Command>stopfunction%3A200</Command>
+   <Command>stopfunction%3A201</Command>
+   <Command>stopfunction%3A202</Command>
+   <Command>stopfunction%3A203</Command>
+   <Command>startfunction%3A189</Command>
   </Function>
   <Function ID="340" Type="Script" Name="Szene: Ende" Path="Show/Gesamt">
    <Speed FadeIn="0" FadeOut="0" Duration="0" />
@@ -3351,6 +3447,30 @@
    <Command>setfixture%3A36%20ch%3A2%20val%3A255</Command>
    <Command>wait%3A150</Command>
    <Command>setfixture%3A36%20ch%3A2%20val%3A0</Command>
+   <Command>stopfunction%3A180</Command>
+   <Command>stopfunction%3A181</Command>
+   <Command>stopfunction%3A182</Command>
+   <Command>stopfunction%3A183</Command>
+   <Command>stopfunction%3A184</Command>
+   <Command>stopfunction%3A185</Command>
+   <Command>stopfunction%3A186</Command>
+   <Command>stopfunction%3A187</Command>
+   <Command>stopfunction%3A188</Command>
+   <Command>stopfunction%3A189</Command>
+   <Command>stopfunction%3A190</Command>
+   <Command>stopfunction%3A191</Command>
+   <Command>stopfunction%3A192</Command>
+   <Command>stopfunction%3A193</Command>
+   <Command>stopfunction%3A194</Command>
+   <Command>stopfunction%3A195</Command>
+   <Command>stopfunction%3A196</Command>
+   <Command>stopfunction%3A197</Command>
+   <Command>stopfunction%3A198</Command>
+   <Command>stopfunction%3A199</Command>
+   <Command>stopfunction%3A200</Command>
+   <Command>stopfunction%3A201</Command>
+   <Command>stopfunction%3A203</Command>
+   <Command>startfunction%3A202</Command>
   </Function>
   <Function ID="341" Type="Script" Name="Szene: Alles aus" Path="Show/Gesamt">
    <Speed FadeIn="0" FadeOut="0" Duration="0" />
