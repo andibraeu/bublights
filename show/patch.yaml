@@ -116,7 +116,7 @@ zones:
     moods: [aus, arbeitslicht, talk, warm, kuehl, regenbogen, party]
     # COB-Ebene der Retro Washes (die Stimmungen färben dort nur die Ringe)
     cobs: [aus, glimmen, voll, synchron, gegenlaeufig, fortlaufend, schlange, oben-unten]
-    global_actions: [herzschlag, welle]
+    global_actions: [herzschlag, welle, lichtpunkt]
     fixtures:
       - {id: rw1,       type: retro-wash, universe: nord, address: 1,  pos: [81, 166], rayon: "Retro Wash 1"}   # TODO: welcher RW steht wo?
       - {id: rw2,       type: retro-wash, universe: nord, address: 34, pos: [142, 105], rayon: "Retro Wash 2"}
@@ -127,7 +127,7 @@ zones:
   infostaende:
     name: Infostände
     moods: [aus, arbeitslicht, warm, kuehl, regenbogen]
-    global_actions: [herzschlag, welle]
+    global_actions: [herzschlag, welle, lichtpunkt]
     fixtures:
       - {id: inf-c1, type: cameo, universe: nord, address: 101, pos: [153, 54], rayon: "PAR 3"}
       - {id: inf-c2, type: cameo, universe: nord, address: 114, pos: [162, 85], rayon: "PAR 2"}
@@ -139,7 +139,7 @@ zones:
   ausstellung:
     name: Ausstellung
     moods: [aus, arbeitslicht, warm, kuehl, regenbogen]
-    global_actions: [herzschlag, welle]
+    global_actions: [herzschlag, welle, lichtpunkt]
     fixtures:
       - {id: aus-c1, type: cameo, universe: nord, address: 201, pos: [572, 245], rayon: "PAR 7"}  # bei „Wasserkarte“
       - {id: aus-c2, type: cameo, universe: sued, address: 81,  pos: [289, 466], rayon: "PAR 14"}  # Ausstellung FOSSHW
@@ -148,7 +148,7 @@ zones:
   wohnzimmer:
     name: Wohnzimmer
     moods: [aus, gemuetlich, warm, kuehl, regenbogen, pastell]
-    global_actions: [herzschlag, welle]
+    global_actions: [herzschlag, welle, lichtpunkt]
     fixtures:
       - {id: wz-c1, type: cameo,  universe: sued,   address: 1,  pos: [43, 253], rayon: "PAR 9"}
       - {id: wz-c2, type: cameo,  universe: sued,   address: 14, pos: [45, 393], rayon: "PAR 10"}
@@ -164,7 +164,7 @@ zones:
   hackspace:
     name: Hackspace
     moods: [aus, arbeitslicht, warm, kuehl, regenbogen]
-    global_actions: [herzschlag, welle]
+    global_actions: [herzschlag, welle, lichtpunkt]
     fixtures:
       - {id: hs-p1, type: uking-par, universe: sued, address: 101, pos: [871, 485], rayon: "Akku PAR 1"}   # ZQ01026 (Akku)
       - {id: hs-p2, type: uking-par, universe: sued, address: 109, pos: [956, 485], rayon: "Akku PAR 2"}   # ZQ01026 (Akku)
@@ -174,7 +174,7 @@ zones:
 
   workshop:
     name: Workshop
-    moods: [aus, arbeitslicht, warm]
+    moods: [aus, arbeitslicht, warmweiss, warm, regenbogen]
     global_actions: []                # hier wird gearbeitet
     fixtures:
       - {id: ws-c1, type: cameo, universe: sued, address: 161, pos: [828, 515], rayon: "PAR 16"}
@@ -211,12 +211,13 @@ display:
   name: Anzeige
   type: relay-8
   universe: sued
-  address: 117
+  address: 117                        # Kanäle 117–124
   pos: [847, 277]
   rayon: "DMX Steuergerät für LED-Röhren"
   segments: {a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7}
   frame: 8
   countdown_from: 6                   # 12 COBs der Retro Washes / 6 = je Ziffer zwei COBs aus
+  countdown_actions: 6                # Raum-Aktionen (Taster 11–14) zählen vorher von 6 herunter, 0 = sofort
 
 # WLED-Gerät (v0.13.3 „Toki+SR“), geschaltet per HTTP über tools/wled_bridge.py. Gehört zu keiner
 # Zone: eigener Bereich auf der Seite „Aktionen“ mit Aus und einem Button je Preset.
@@ -224,7 +225,7 @@ display:
 #            Alle Presets des Geräts zeigt tools/wled_bridge.py --presets
 #   default: Preset, wenn in QLC+ keins aktiv ist (weglassen = dann aus). Wirklich aus: Button „Aus“.
 #   effects: woran das Schild live (Farben per UDP, im Takt) teilnimmt, danach kehrt es zurück:
-#            herzschlag, welle = Raum-Aktionen; buehne = Aktionen der Retro Washes;
+#            herzschlag, welle, lichtpunkt = Raum-Aktionen; buehne = Aktionen der Retro Washes;
 #            lauflicht = COB-Lauflichter der Bühne (nur solange kein Preset gewählt ist)
 #   leds, chase_color: LED-Anzahl und Farbe (RGB) der Lauflichter auf dem Schild
 wled:
@@ -235,7 +236,7 @@ wled:
   address: 1
   host: 192.168.1.113                 # MAC c0:49:ef:ff:ec:34, im Router fest reservieren
   default: 5                          # läuft, solange in QLC+ kein Preset aktiv ist (wie Boot-Preset im Gerät)
-  effects: [herzschlag, welle, buehne, lauflicht]
+  effects: [herzschlag, welle, lichtpunkt, buehne, lauflicht]
   leds: 78
   chase_color: [255, 130, 40]
   presets:
@@ -300,6 +301,7 @@ moods:
   aus:          {label: Aus}
   arbeitslicht: {label: Arbeitslicht, color: arbeitsweiss}
   talk:         {label: Talk, color: warmweiss}
+  warmweiss:    {label: Warmweiß, color: warmweiss}
   gemuetlich:   {label: Gemütlich, color: kerze}
   warm:         {label: Warm, palette: warm}
   kuehl:        {label: Kühl, palette: kuehl}
@@ -313,17 +315,21 @@ tempo:
   presets: {Sehr langsam: 30000, Langsam: 15000, Mittel: 8000, Lebhaft: 2000}
 
 # Übergreifende Taster-Aktionen (OSC /retro/aktion/N). 1–9 sind die Retro-Wash-Aktionen.
+# Mit Anzeige zählt jede vorher von display.countdown_actions herunter. niete: nur Countdown, dann
+# der Mittelstrich – sonst passiert nichts. lichtpunkt: color = Farbe des Punkts (aus colors).
 global_actions:
   herzschlag: {label: Herzschlag überall, osc: 11}
   welle:      {label: Welle durch den Raum, osc: 12}
+  lichtpunkt: {label: Lichtpunkt wandert, osc: 13, color: eisblau}
+  niete:      {label: Niete, osc: 14}
 
 # Gesamt-Szenen: setzen jede Zone auf eine Stimmung und die COB-Ebene (fehlend = unverändert).
 # Optional wled: Preset-Nummer oder aus.
 # TODO: Ablauf der Veranstaltung -> Liste vor Ort anpassen.
 scenes:
-  einlass:  {label: Einlass,  zones: {buehne: warm, infostaende: warm, ausstellung: warm, wohnzimmer: gemuetlich, figuren: gemuetlich, hackspace: kuehl, workshop: arbeitslicht}, cobs: {buehne: glimmen}, wled: 12}
+  einlass:  {label: Einlass,  zones: {buehne: warm, infostaende: warm, ausstellung: warm, wohnzimmer: gemuetlich, figuren: gemuetlich, hackspace: kuehl, workshop: warmweiss}, cobs: {buehne: glimmen}, wled: 12}
   programm: {label: Programm, zones: {buehne: talk, infostaende: warm, ausstellung: warm, wohnzimmer: gemuetlich, figuren: gemuetlich, hackspace: kuehl}, cobs: {buehne: voll}, wled: 2}
-  pause:    {label: Pause,    zones: {buehne: regenbogen, wohnzimmer: pastell, figuren: pastell}, cobs: {buehne: synchron}, wled: 14}
-  party:    {label: Party,    zones: {buehne: party, infostaende: regenbogen, ausstellung: regenbogen, wohnzimmer: regenbogen, figuren: regenbogen, hackspace: regenbogen}, cobs: {buehne: schlange}, wled: 13}
+  pause:    {label: Pause,    zones: {buehne: regenbogen, infostaende: warm, ausstellung: regenbogen, wohnzimmer: pastell, figuren: pastell, hackspace: warm, workshop: warm}, cobs: {buehne: synchron}, wled: 14}
+  party:    {label: Party,    zones: {buehne: party, infostaende: regenbogen, ausstellung: regenbogen, wohnzimmer: regenbogen, figuren: regenbogen, hackspace: regenbogen, workshop: regenbogen}, cobs: {buehne: schlange}, wled: 13}
   ende:     {label: Ende,     zones: {buehne: arbeitslicht, infostaende: arbeitslicht, ausstellung: arbeitslicht, wohnzimmer: warm, figuren: warm, hackspace: arbeitslicht, workshop: arbeitslicht}, cobs: {buehne: voll}, wled: 21}
   aus:      {label: Alles aus, zones: {buehne: aus, infostaende: aus, ausstellung: aus, wohnzimmer: aus, figuren: aus, hackspace: aus, workshop: aus}, cobs: {buehne: aus}, wled: aus}

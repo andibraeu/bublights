@@ -26,6 +26,7 @@ Beispiel:
 
 import argparse
 import copy
+import math
 import os
 import sys
 import urllib.parse
@@ -59,7 +60,8 @@ WLED_COLOUR = 0x4A148C
 # Live-Kanäle des WLED-Schilds (siehe tools/wled_bridge.py): „Effekt läuft“, „Lauflicht läuft“,
 # Farbe über alles (rgb im Profil) und 12 Abschnitte = COBs der ersten beiden Retro Washes
 WLED_HOLD, WLED_CHASE, WLED_SEG = 2, 3, range(7, 19)
-WLED_EFFECTS = ("herzschlag", "welle", "buehne", "lauflicht")
+WLED_EFFECTS = ("herzschlag", "welle", "lichtpunkt", "buehne", "lauflicht")
+GLOBAL_ACTIONS = ("herzschlag", "welle", "lichtpunkt", "niete")
 
 # Layout der Seite „Licht“ (Pixel)
 PAGE_W, PAGE_H = 1920, 1080
@@ -198,6 +200,13 @@ class Plan:
                 errors.append("display: ein Relais-Ausgang ist mehrfach vergeben")
             if not 1 <= spec.get("countdown_from", 9) <= 9:
                 errors.append("display: countdown_from muss zwischen 1 und 9 liegen")
+            if not 0 <= spec.get("countdown_actions", 0) <= 9:
+                errors.append("display: countdown_actions muss zwischen 0 und 9 liegen")
+        for a, spec in self.data["global_actions"].items():
+            if a not in GLOBAL_ACTIONS:
+                errors.append(f"global_actions: unbekannte Aktion {a} (möglich: {', '.join(GLOBAL_ACTIONS)})")
+            elif a == "lichtpunkt" and spec.get("color", "eisblau") not in self.colors:
+                errors.append(f"global_actions: lichtpunkt hat unbekannte Farbe {spec.get('color')}")
         wled_presets = (self.wled.spec.get("presets") or {}) if self.wled else {}
         for n in wled_presets:
             if not isinstance(n, int) or not 1 <= n <= 250:
@@ -496,6 +505,18 @@ def chaser_duration(F, fid):
     return sum(int(st.get("FadeIn")) + int(st.get("Hold")) for st in f.findall(q("Step")))
 
 
+def run_time(F, fid):
+    """Laufzeit eines Chasers (mit Ausblenden des letzten Schritts) oder einer Collection (längstes
+    Mitglied); Szenen und Skripte 0"""
+    f = next(f for f in F.items if f.get("ID") == str(fid))
+    steps = f.findall(q("Step"))
+    if f.get("Type") == "Collection":
+        return max((run_time(F, st.text) for st in steps), default=0)
+    if f.get("Type") == "Chaser" and steps:
+        return chaser_duration(F, fid) + int(steps[-1].get("FadeOut"))
+    return 0
+
+
 def build_cob_layer(F, plan, zkey, retro, fade=1500):
     """COB-Ebene einer Zone: {option: (funktions-id, tempo-faktoren oder None)}"""
     z = plan.zones[zkey]
@@ -587,8 +608,35 @@ def collection(F, name, fids, folder):
     return fid
 
 
-def build_global_actions(F, plan):
-    """Übergreifende Aktionen; nur Zonen, die teilnehmen, und keine langsamen Geräte (Shelly)."""
+def walk(fxs):
+    """Weg durchs Habitat: vom Gerät ganz links immer zum nächsten noch nicht besuchten, danach
+    Umwege entfernen (2-opt: Teilstücke umdrehen, solange der Weg kürzer wird; auch Anfang und
+    Ende dürfen wandern). Läuft von links nach rechts."""
+    def d(a, b):
+        return math.dist(a.pos, b.pos)
+
+    rest = sorted(fxs, key=lambda f: (f.pos[0], f.pos[1]))
+    path = [rest.pop(0)]
+    while rest:
+        path.append(rest.pop(min(range(len(rest)), key=lambda i: d(path[-1], rest[i]))))
+    better = True
+    while better:
+        better = False
+        for i in range(len(path) - 1):
+            for j in range(i + 1, len(path)):
+                before = path[i - 1] if i else None
+                after = path[j + 1] if j + 1 < len(path) else None
+                old = (d(before, path[i]) if before else 0) + (d(path[j], after) if after else 0)
+                new = (d(before, path[j]) if before else 0) + (d(path[i], after) if after else 0)
+                if new < old - 1e-9:
+                    path[i:j + 1] = reversed(path[i:j + 1])
+                    better = True
+    return path if path[0].pos[0] <= path[-1].pos[0] else path[::-1]
+
+
+def build_global_actions(F, plan, display_ids=None):
+    """Übergreifende Aktionen; nur Zonen, die teilnehmen, und keine langsamen Geräte (Shelly).
+    Mit Anzeige zählt jede vorher herunter (display.countdown_actions); „Niete“ ist nur der Countdown."""
     def members(action):
         fxs = [f for f in plan.fixtures if not f.slow and f.zone
                and action in (plan.zones[f.zone].get("global_actions") or [])]
@@ -645,8 +693,46 @@ def build_global_actions(F, plan):
         weiss = {"r": 255, "g": 255, "b": 255, "w": 255}
         wave = [F.scene(f"Welle Raum {i + 1}", flash(g, weiss, 255), A) for i, g in enumerate(groups)]
         order = list(range(len(wave))) + list(range(len(wave) - 2, -1, -1))
-        hold = rw.step_ms(order, 220, 7000)
-        ids["welle"] = F.chaser("Aktion: Welle durch den Raum", [(wave[i], 80, hold, 700) for i in order], A)
+        ms = rw.step_ms(order, 220, 7000)
+        ids["welle"] = F.chaser("Aktion: Welle durch den Raum", [(wave[i], 80, ms, 700) for i in order], A)
+
+    fxs = members("lichtpunkt")
+    if "lichtpunkt" in acts and fxs:
+        colour = plan.colors[acts["lichtpunkt"].get("color", "eisblau")]
+        path = walk(fxs)
+        held = {f.id: hold(f) for f in fxs if hold(f)}       # Schild: Preset ruht, solange der Punkt läuft
+        # Retro Wash: nur die Ringe (dazu sein Master-Dimmer), die COBs sind weiß
+        dots = [F.scene(f"Lichtpunkt {i + 1}", {**held, f.id: {**f.colour(colour), **f.dimmer(255), **hold(f)}}, A)
+                for i, f in enumerate(path)]
+        # weich ein, langsam aus: der Punkt zieht einen kurzen Schweif hinter sich her
+        point = F.chaser("Lichtpunkt: Weg", [(d, 150, rw.step_ms(dots, 350, 8000), 700) for d in dots], A)
+        # wie beim Herzschlag den Hintergrund dämpfen, sonst geht der Punkt in hellen Stimmungen unter
+        mask = F.scene("Lichtpunkt: Hintergrund dunkel (Mask)", masked(fxs, HEART_BACKGROUND), A, blend="Mask")
+        dark = F.chaser("Lichtpunkt: Hintergrund", [(mask, 0, run_time(F, point), 0)], A)
+        ids["lichtpunkt"] = collection(F, "Aktion: Lichtpunkt wandert", [dark, point], A)
+
+    n = plan.display.spec.get("countdown_actions", 0) if plan.display else 0
+    if n or (plan.display and "niete" in acts):
+        # Countdown auf der Anzeige, je Ziffer 1 s (Relais + Röhren: nicht schneller als ~1 Hz). Wie
+        # beim Countdown der Bühne vorher alle Anzeige-Buttons stoppen (Relais-Kanäle sind HTP).
+        digit, _ = display_values(plan)
+        nums = [(F.scene(f"Raum-Countdown {k}", digit(k), A), 0, 1000, 0) for k in range(n, 0, -1)]
+        free = script(F, "Raum-Countdown: Anzeige freimachen", A,
+                      [f"stopfunction:{fid}" for fid in (display_ids or {}).values()]) if display_ids else None
+
+        def counted(label, steps):
+            ch = F.chaser(f"{label}: Ablauf", nums + steps, A)
+            return collection(F, f"Aktion: {label}", [free, ch], A) if free else ch
+
+        if n:
+            ids = {k: counted(f"{acts[k]['label']} mit Countdown", [(fid, 0, run_time(F, fid) + 500, 0)])
+                   for k, fid in ids.items()}
+        if "niete" in acts:
+            # Niete: nach dem Countdown nur der Mittelstrich, blinkt zweimal
+            g = plan.display.spec["segments"]["g"] - 1
+            strich = F.scene("Niete: Mittelstrich", {plan.display.id: {**digit(None)[plan.display.id], g: 255}}, A)
+            leer = F.scene("Niete: leer", digit(None), A)
+            ids["niete"] = counted(acts["niete"]["label"], [(strich, 0, 1500, 0), (leer, 0, 500, 0), (strich, 0, 2000, 0)])
     return ids
 
 
@@ -889,7 +975,7 @@ def main():
     helpers = cob_helpers(plan, cob_funcs)
     F.prefix = "Show"
     scene_ids = build_scenes(F, plan, zone_funcs, cob_funcs, helpers, wled_ids)
-    action_ids = build_global_actions(F, plan)
+    action_ids = build_global_actions(F, plan, display_ids)
 
     W = Widgets(2, plan.universes[plan.data["osc"]["universe"]], plan.data["osc"]["prefix"])
     # Zwei VC-Seiten. Die Web-Oberfläche von QLC+ 5.3 vermisst Slider auf einer beim Laden

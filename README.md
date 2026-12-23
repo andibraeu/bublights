@@ -56,7 +56,7 @@ Die Show ist nach Ebenen aufgebaut, nicht nach Geräten: **Farbe** (Stimmungen d
   Universum 4 (Loopback-Aus- und -Eingang) → Eingang des COB-Buttons.
 - Paletten blenden beim Stoppen im Tempo der Zone aus (Wechsel Warm → Kühl = weiche Überblendung).
 
-**Seite „Aktionen“**: Raum (Herzschlag überall, Welle durch den Raum) und Bühne (die
+**Seite „Aktionen“**: Raum (Herzschlag überall, Welle durch den Raum, Lichtpunkt wandert, Niete) und Bühne (die
 Retro-Wash-Aktionen aus `tools/retro_wash.py` inkl. Gewitter mit Taste G). Hier hängen die
 OSC-Eingänge des Tasters. Daneben die **Anzeige** (siehe unten) und die Presets des **WLED-Geräts**
 (siehe [WLED](#wled)).
@@ -72,9 +72,22 @@ in QLC+ ihren letzten Wert, ein Relais ginge dann nie mehr aus) und werden nie �
 dem Countdown mischt, stoppt der Countdown vorher alle Anzeige-Buttons. Grand Master unter 50 %
 schaltet die Relais ab. Relais und LED-Netzteile sind träge (Röhren brauchen bis ~0,5 s zum An- und
 Ausgehen): nicht schneller als etwa 1 Hz schalten.
+Vor jeder **Raum-Aktion** (Taster 11–14) zählt die Anzeige von `countdown_actions` (6) herunter, je
+Sekunde eine Ziffer, dann startet die Aktion. Die **Niete** ist nur dieser Countdown, danach blinkt
+der Mittelstrich (~10 s), sonst passiert nichts. `countdown_actions: 0` startet die Aktionen sofort.
 
-**Taster**: zusätzlich zu `/retro/aktion/1…9` gibt es `/retro/aktion/11` (Herzschlag überall) und
-`/retro/aktion/12` (Welle durch den Raum, von links nach rechts im Hallenplan). Teilnehmende
+**Taster**: zusätzlich zu `/retro/aktion/1…9` gibt es die Raum-Aktionen, jeweils mit Countdown davor
+(siehe Anzeige):
+
+| OSC-Pfad | Aktion | Dauer mit Countdown |
+|---|---|---|
+| `/retro/aktion/11` | Herzschlag überall | ~17 s |
+| `/retro/aktion/12` | Welle durch den Raum, von links nach rechts im Hallenplan | ~12 s |
+| `/retro/aktion/13` | Lichtpunkt wandert: ein Punkt (Farbe `color`, Standard Eisblau) zieht mit Schweif von Gerät zu Gerät durchs Habitat, Hintergrund gedämpft wie beim Herzschlag | ~17 s |
+| `/retro/aktion/14` | Niete: Countdown, dann nur der Mittelstrich | ~10 s |
+
+Den Weg des Lichtpunkts rechnet `tools/show.py` aus den Positionen im Hallenplan aus (möglichst
+kurz, ohne Zickzack, von links nach rechts). Teilnehmende
 Zonen stehen unter `global_actions` im Patch-Plan; Shellys sind bei schnellen Aktionen außen vor.
 Die Aktionen hellen nur auf (HTP) und bringen ihre eigene Farbe mit.
 Der **Herzschlag überall** dunkelt dafür den Hintergrund ab: eine Mask-Szene auf die Dimmer der
@@ -276,9 +289,9 @@ Einrichtungsseite:
 | Adresse von QLC+ | IP des QLC+-Rechners |
 | OSC-Port | 7701 (Universum 2) |
 | OSC-Pfad | `/retro/aktion` |
-| Aktions-IDs | `1, 2, 3, 4, 5, 6, 7, 8, 9` – bei jedem Treffer eine zufällig, nie zweimal dieselbe hintereinander |
+| Aktions-IDs | `1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14` – bei jedem Treffer eine zufällig, nie zweimal dieselbe hintereinander |
 | Impulsdauer | 5000 ms – so lange bleiben beim Gewitter COBs und Himmel dunkel |
-| Sperre | mindestens 11 s, sonst bricht ein neuer Treffer eine laufende Aktion ab |
+| Sperre | mindestens 18 s (Raum-Aktionen mit Countdown dauern bis ~17 s), sonst bricht ein neuer Treffer eine laufende Aktion ab |
 
 Trefferchance nach Geschmack: 100 % löst bei jedem Druck aus. Ohne ESP32 testen:
 `python3 tools/qlc_ws.py --osc-port 7701 osc <QLC-IP> /retro/aktion/3` im Taster-Projekt (der
