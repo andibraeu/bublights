@@ -206,6 +206,9 @@ zones:
 #      e   c
 #        d
 #   frame: Ausgang für den Rahmen (weitere Röhren um die Ziffer), weglassen wenn nicht vorhanden
+#   sequences: Abläufe nur auf der Anzeige, je mit OSC-Nummer für den Taster (ohne Countdown).
+#            digits: Ziffern nacheinander, Leerzeichen = Pause; segments: Liste von Segmentgruppen,
+#            „-“ = Pause; ms: Dauer je Schritt (Standard 1000, Relais nicht viel schneller schalten)
 display:
   id: anzeige
   name: Anzeige
@@ -218,6 +221,13 @@ display:
   frame: 8
   countdown_from: 6                   # 12 COBs der Retro Washes / 6 = je Ziffer zwei COBs aus
   countdown_actions: 6                # Raum-Aktionen (Taster 11–14) zählen vorher von 6 herunter, 0 = sofort
+  sequences:
+    zahl42:      {label: "42",          osc: 16, digits: "42 42"}
+    zahl23:      {label: "23",          osc: 17, digits: "23 23"}
+    pi:          {label: "π",           osc: 18, digits: "3 14159265358979"}   # 15 Stellen, Pause nach der 3
+    kreis_uhr:   {label: "Kreis ↻",     osc: 19, segments: [a, b, c, d, e, f, a], ms: 700}
+    kreis_gegen: {label: "Kreis ↺",     osc: 20, segments: [a, f, e, d, c, b, a], ms: 700}
+    kippen:      {label: "Kippen",      osc: 21, segments: [fc, eb, fc, eb, fc, eb, fc, eb]}
 
 # WLED-Gerät (v0.13.3 „Toki+SR“), geschaltet per HTTP über tools/wled_bridge.py. Gehört zu keiner
 # Zone: eigener Bereich auf der Seite „Aktionen“ mit Aus und einem Button je Preset.
@@ -316,12 +326,14 @@ tempo:
 
 # Übergreifende Taster-Aktionen (OSC /retro/aktion/N). 1–9 sind die Retro-Wash-Aktionen.
 # Mit Anzeige zählt jede vorher von display.countdown_actions herunter. niete: nur Countdown, dann
-# der Mittelstrich – sonst passiert nichts. lichtpunkt: color = Farbe des Punkts (aus colors).
+# der Mittelstrich – sonst passiert nichts. niete_kurz: ohne Countdown, nur der Mittelstrich blinkt
+# dreimal. lichtpunkt: color = Farbe des Punkts (aus colors).
 global_actions:
   herzschlag: {label: Herzschlag überall, osc: 11}
   welle:      {label: Welle durch den Raum, osc: 12}
   lichtpunkt: {label: Lichtpunkt wandert, osc: 13, color: eisblau}
   niete:      {label: Niete, osc: 14}
+  niete_kurz: {label: Nur Niete, osc: 15}
 
 # Gesamt-Szenen: setzen jede Zone auf eine Stimmung und die COB-Ebene (fehlend = unverändert).
 # Optional wled: Preset-Nummer oder aus.

@@ -56,14 +56,14 @@ Die Show ist nach Ebenen aufgebaut, nicht nach Geräten: **Farbe** (Stimmungen d
   Universum 4 (Loopback-Aus- und -Eingang) → Eingang des COB-Buttons.
 - Paletten blenden beim Stoppen im Tempo der Zone aus (Wechsel Warm → Kühl = weiche Überblendung).
 
-**Seite „Aktionen“**: Raum (Herzschlag überall, Welle durch den Raum, Lichtpunkt wandert, Niete) und Bühne (die
+**Seite „Aktionen“**: Raum (Herzschlag überall, Welle durch den Raum, Lichtpunkt wandert, Niete, Nur Niete) und Bühne (die
 Retro-Wash-Aktionen aus `tools/retro_wash.py` inkl. Gewitter mit Taste G). Hier hängen die
 OSC-Eingänge des Tasters. Daneben die **Anzeige** (siehe unten) und die Presets des **WLED-Geräts**
 (siehe [WLED](#wled)).
 
 **7-Segment-Anzeige** (`display` im Patch-Plan): sieben 230-V-LED-Röhren an einer DMX-Relais-Box,
 der achte Ausgang schaltet einen Rahmen. Sie gehört zu keiner Zone – Stimmungen und Raum-Aktionen
-schalten sie nicht. Buttons: Ziffern 0–9 und Aus im Solo-Frame, Rahmen extra. Beim **Countdown**
+schalten sie nicht. Buttons: Ziffern 0–9, Aus und die Sequenzen im Solo-Frame, Rahmen extra. Beim **Countdown**
 der Bühne (Aktion 9) zählt sie mit: ab `countdown_from` (6) je Sekunde eine Ziffer, die 12 COBs der
 Retro Washes gehen dazu gleichmäßig aus; bei 0 Blitz, danach blinkt der Rahmen zweimal (~9 s).
 Die Relais-Kanäle sind normale Intensity-Kanäle (HTP, gehen beim Stoppen aus – LTP-Kanäle behalten
@@ -74,7 +74,22 @@ schaltet die Relais ab. Relais und LED-Netzteile sind träge (Röhren brauchen b
 Ausgehen): nicht schneller als etwa 1 Hz schalten.
 Vor jeder **Raum-Aktion** (Taster 11–14) zählt die Anzeige von `countdown_actions` (6) herunter, je
 Sekunde eine Ziffer, dann startet die Aktion. Die **Niete** ist nur dieser Countdown, danach blinkt
-der Mittelstrich (~10 s), sonst passiert nichts. `countdown_actions: 0` startet die Aktionen sofort.
+der Mittelstrich (~10 s), sonst passiert nichts. Die **Nur Niete** (Taster 15, sendet der Taster, wenn er nichts auslöst) lässt den Countdown weg:
+der Mittelstrich blinkt nur dreimal (~5 s). `countdown_actions: 0` startet die Aktionen sofort.
+
+**Sequenzen** (`display.sequences`): Abläufe nur auf der Anzeige, ohne Countdown, als Buttons im
+Solo-Frame der Anzeige (stoppen also eine stehende Ziffer; die Countdowns stoppen auch sie).
+`digits` sind Ziffern nacheinander (Leerzeichen = Pause), `segments` Segmentgruppen (`-` = Pause),
+`ms` die Dauer je Schritt (Standard 1000). Zweimal dasselbe hintereinander bekommt eine kurze Lücke.
+
+| OSC-Pfad | Sequenz | Dauer |
+|---|---|---|
+| `/retro/aktion/16` | „42“: 4, 2, Pause, 4, 2 | 5 s |
+| `/retro/aktion/17` | „23“: 2, 3, Pause, 2, 3 | 5 s |
+| `/retro/aktion/18` | π: 3, Pause, dann 14159265358979 (15 Stellen) | 16 s |
+| `/retro/aktion/19` | Kreis im Uhrzeigersinn, oben beginnend, ein Segment je 0,7 s | ~5 s |
+| `/retro/aktion/20` | Kreis gegen den Uhrzeigersinn | ~5 s |
+| `/retro/aktion/21` | Kippen: oben links + unten rechts ↔ unten links + oben rechts, viermal | 8 s |
 
 **Taster**: zusätzlich zu `/retro/aktion/1…9` gibt es die Raum-Aktionen, jeweils mit Countdown davor
 (siehe Anzeige):
@@ -85,6 +100,7 @@ der Mittelstrich (~10 s), sonst passiert nichts. `countdown_actions: 0` startet 
 | `/retro/aktion/12` | Welle durch den Raum, von links nach rechts im Hallenplan | ~12 s |
 | `/retro/aktion/13` | Lichtpunkt wandert: ein Punkt (Farbe `color`, Standard Eisblau) zieht mit Schweif von Gerät zu Gerät durchs Habitat, Hintergrund gedämpft wie beim Herzschlag | ~17 s |
 | `/retro/aktion/14` | Niete: Countdown, dann nur der Mittelstrich | ~10 s |
+| `/retro/aktion/15` | Nur Niete: ohne Countdown, der Mittelstrich blinkt dreimal – für „kein Treffer“ | ~5 s |
 
 Den Weg des Lichtpunkts rechnet `tools/show.py` aus den Positionen im Hallenplan aus (möglichst
 kurz, ohne Zickzack, von links nach rechts). Teilnehmende
@@ -289,7 +305,8 @@ Einrichtungsseite:
 | Adresse von QLC+ | IP des QLC+-Rechners |
 | OSC-Port | 7701 (Universum 2) |
 | OSC-Pfad | `/retro/aktion` |
-| Aktions-IDs | `1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14` – bei jedem Treffer eine zufällig, nie zweimal dieselbe hintereinander |
+| Aktions-IDs | `1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 16, 17, 18, 19, 20, 21` – bei jedem Treffer eine zufällig, nie zweimal dieselbe hintereinander |
+| Kein Treffer | `15` (Nur Niete) |
 | Impulsdauer | 5000 ms – so lange bleiben beim Gewitter COBs und Himmel dunkel |
 | Sperre | mindestens 18 s (Raum-Aktionen mit Countdown dauern bis ~17 s), sonst bricht ein neuer Treffer eine laufende Aktion ab |
 

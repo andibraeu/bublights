@@ -61,7 +61,7 @@ WLED_COLOUR = 0x4A148C
 # Farbe über alles (rgb im Profil) und 12 Abschnitte = COBs der ersten beiden Retro Washes
 WLED_HOLD, WLED_CHASE, WLED_SEG = 2, 3, range(7, 19)
 WLED_EFFECTS = ("herzschlag", "welle", "lichtpunkt", "buehne", "lauflicht")
-GLOBAL_ACTIONS = ("herzschlag", "welle", "lichtpunkt", "niete")
+GLOBAL_ACTIONS = ("herzschlag", "welle", "lichtpunkt", "niete", "niete_kurz")
 
 # Layout der Seite „Licht“ (Pixel)
 PAGE_W, PAGE_H = 1920, 1080
@@ -202,6 +202,17 @@ class Plan:
                 errors.append("display: countdown_from muss zwischen 1 und 9 liegen")
             if not 0 <= spec.get("countdown_actions", 0) <= 9:
                 errors.append("display: countdown_actions muss zwischen 0 und 9 liegen")
+            for k, seq in (spec.get("sequences") or {}).items():
+                if ("digits" in seq) == ("segments" in seq):
+                    errors.append(f"display: Sequenz {k} braucht entweder digits oder segments")
+                elif any(c not in "0123456789 " for c in str(seq.get("digits", ""))):
+                    errors.append(f"display: Sequenz {k}: digits nur aus Ziffern und Leerzeichen (Pause)")
+                elif any(c not in "abcdefg-" for st in seq.get("segments", []) for c in st):
+                    errors.append(f"display: Sequenz {k}: segments nur aus a–g, - = Pause")
+        oscs = [a["osc"] for a in self.data["global_actions"].values()] + \
+            [s["osc"] for s in ((self.display.spec.get("sequences") or {}) if self.display else {}).values()]
+        errors += [f"OSC-Nummer {n} mehrfach vergeben" for n in set(oscs) if oscs.count(n) > 1]
+        errors += [f"OSC-Nummer {n} gehört den Retro-Wash-Aktionen (1–9)" for n in set(oscs) if 1 <= n <= 9]
         for a, spec in self.data["global_actions"].items():
             if a not in GLOBAL_ACTIONS:
                 errors.append(f"global_actions: unbekannte Aktion {a} (möglich: {', '.join(GLOBAL_ACTIONS)})")
@@ -421,7 +432,36 @@ def build_display(F, plan):
     ids["aus"] = F.scene("Anzeige aus", digit(None), A)
     if frame:
         ids["rahmen"] = F.scene("Anzeige Rahmen", frame, A)
+    for k, seq in (plan.display.spec.get("sequences") or {}).items():
+        ids[f"seq:{k}"] = build_sequence(F, plan, seq, A)
     return ids
+
+
+def build_sequence(F, plan, seq, folder):
+    """Ablauf auf der Anzeige: digits (Zeichenkette, Leerzeichen = Pause) oder segments (Liste von
+    Segmentgruppen, „-“ = Pause), je Schritt ms (Standard 1000 – Relais/Röhren: ~1 Hz). Zweimal
+    dasselbe hintereinander bekommt eine kurze Lücke, sonst sähe man nur ein langes Zeichen."""
+    d = plan.display
+    seg = {s: out - 1 for s, out in d.spec["segments"].items()}
+    digits = seq.get("digits")
+    shown = [DIGITS[int(c)] if c != " " else "" for c in str(digits)] if digits is not None \
+        else [st.replace("-", "") for st in seq["segments"]]
+    ms = seq.get("ms", 1000)
+    cache = {}
+
+    def scene(segs):
+        key = "".join(sorted(segs))
+        if key not in cache:
+            cache[key] = F.scene(f"Anzeige {seq['label']}: {key or 'leer'}",
+                                 {d.id: {ch: 255 if s in key else 0 for s, ch in seg.items()}}, folder)
+        return cache[key]
+
+    steps = []
+    for i, segs in enumerate(shown):
+        if i and segs and segs == shown[i - 1]:
+            steps.append((scene(""), 0, 400, 0))
+        steps.append((scene(segs), 0, ms, 0))
+    return F.chaser(f"Anzeige: {seq['label']}", steps, folder)
 
 
 def build_wled(F, plan):
@@ -712,7 +752,7 @@ def build_global_actions(F, plan, display_ids=None):
         ids["lichtpunkt"] = collection(F, "Aktion: Lichtpunkt wandert", [dark, point], A)
 
     n = plan.display.spec.get("countdown_actions", 0) if plan.display else 0
-    if n or (plan.display and "niete" in acts):
+    if n or (plan.display and ("niete" in acts or "niete_kurz" in acts)):
         # Countdown auf der Anzeige, je Ziffer 1 s (Relais + Röhren: nicht schneller als ~1 Hz). Wie
         # beim Countdown der Bühne vorher alle Anzeige-Buttons stoppen (Relais-Kanäle sind HTP).
         digit, _ = display_values(plan)
@@ -720,19 +760,25 @@ def build_global_actions(F, plan, display_ids=None):
         free = script(F, "Raum-Countdown: Anzeige freimachen", A,
                       [f"stopfunction:{fid}" for fid in (display_ids or {}).values()]) if display_ids else None
 
-        def counted(label, steps):
-            ch = F.chaser(f"{label}: Ablauf", nums + steps, A)
+        def counted(label, steps, countdown=True):
+            ch = F.chaser(f"{label}: Ablauf", (nums if countdown else []) + steps, A)
             return collection(F, f"Aktion: {label}", [free, ch], A) if free else ch
 
         if n:
             ids = {k: counted(f"{acts[k]['label']} mit Countdown", [(fid, 0, run_time(F, fid) + 500, 0)])
                    for k, fid in ids.items()}
-        if "niete" in acts:
-            # Niete: nach dem Countdown nur der Mittelstrich, blinkt zweimal
+        if "niete" in acts or "niete_kurz" in acts:
             g = plan.display.spec["segments"]["g"] - 1
             strich = F.scene("Niete: Mittelstrich", {plan.display.id: {**digit(None)[plan.display.id], g: 255}}, A)
             leer = F.scene("Niete: leer", digit(None), A)
+        if "niete" in acts:
+            # Niete: nach dem Countdown nur der Mittelstrich, blinkt zweimal
             ids["niete"] = counted(acts["niete"]["label"], [(strich, 0, 1500, 0), (leer, 0, 500, 0), (strich, 0, 2000, 0)])
+        if "niete_kurz" in acts:
+            # nur die Niete, ohne Countdown: Mittelstrich blinkt dreimal (1 s an, 1 s aus – Relais-Takt)
+            ids["niete_kurz"] = counted(acts["niete_kurz"]["label"],
+                                        [(strich, 0, 1000, 0), (leer, 0, 1000, 0)] * 2 + [(strich, 0, 1500, 0)],
+                                        countdown=False)
     return ids
 
 
@@ -853,17 +899,25 @@ def build_rooms_page(W, plan, zone_funcs, cob_funcs, helpers, scene_ids, action_
 
 
 def display_frame(W, plan, display_ids, x, y):
-    """Anzeige: Ziffern und Aus in einem Solo-Frame (immer nur eine Ziffer), Rahmen extra."""
+    """Anzeige: Ziffern, Aus und Sequenzen in einem Solo-Frame (immer nur eins), Rahmen extra.
+    Rückgabe: (frame, höhe)"""
     keys = list(range(10)) + ["aus"]
     btns = [resize(W.button("Aus" if k == "aus" else str(k), display_ids[k], 10 + 68 * (i % 6),
                             40 + 68 * (i // 6), 0x303030 if k == "aus" else DISPLAY_COLOUR), 60, 60)
             for i, k in enumerate(keys)]
-    children = [W.frame("Ziffer", 10, 10, 20 + 68 * 6, 190, btns, solo=True)]
+    seqs = plan.display.spec.get("sequences") or {}
+    # Sequenzen darunter, je Button zwei Ziffern-Spalten breit, mit OSC für den Taster
+    btns += [resize(W.button(seq["label"], display_ids[f"seq:{k}"], 10 + 136 * (i % 3), 40 + 136 + 68 * (i // 3),
+                             DISPLAY_COLOUR, osc=f"/aktion/{seq['osc']}"), 128, 60)
+             for i, (k, seq) in enumerate(seqs.items())]
+    solo_h = 40 + 68 * (2 + (len(seqs) + 2) // 3) + 10
+    children = [W.frame("Ziffer", 10, 10, 20 + 68 * 6, solo_h, btns, solo=True)]
     w = 20 + 68 * 6 + 10
     if "rahmen" in display_ids:
         children.append(resize(W.button("Rahmen", display_ids["rahmen"], w, 50, DISPLAY_COLOUR), BTN_W, BTN_H))
         w += BTN_W + 10
-    return W.frame(plan.display.spec.get("name", "Anzeige"), x, y, w + 10, 220, children)
+    h = solo_h + 30
+    return W.frame(plan.display.spec.get("name", "Anzeige"), x, y, w + 10, h, children), h
 
 
 def wled_frame(W, plan, wled_ids, x, y):
@@ -888,8 +942,9 @@ def build_actions_page(W, plan, retro, action_ids, display_ids=None, wled_ids=No
     # rechts neben „Raum“ und „Bühne“ (Bühne: 6 Buttons breit): Anzeige, darunter WLED
     right_x, right_y = 10 + max(room_w, 20 + 140 * 6 if retro else 0) + 20, 10
     if display_ids:
-        frames.append(display_frame(W, plan, display_ids, right_x, right_y))
-        right_y += 220 + 10
+        frame, h = display_frame(W, plan, display_ids, right_x, right_y)
+        frames.append(frame)
+        right_y += h + 10
     if wled_ids:
         frame, h = wled_frame(W, plan, wled_ids, right_x, right_y)
         frames.append(frame)
